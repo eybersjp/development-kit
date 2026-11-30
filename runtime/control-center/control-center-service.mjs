@@ -135,6 +135,8 @@ export async function maybeAutoOpenControlCenter(serviceResult, options = {}) {
   return { opened: true, url: targetUrl };
 }
 
+export { buildCrossRepositoryAssuranceView as getControlCenterAssuranceView } from './assurance-view.mjs';
+
 /**
  * Safe cross-platform browser launch helper.
  */

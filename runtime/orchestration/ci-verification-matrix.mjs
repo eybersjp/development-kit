@@ -62,8 +62,12 @@ export function evaluateOrderedCiMatrix({
   }
 
   if (requireCoverage || coverage !== null) {
-    if (!isPlainObject(coverage) || typeof coverage.line !== 'number' || typeof coverage.criticalBranch !== 'number') {
+    if (!isPlainObject(coverage)
+        || typeof coverage.line !== 'number' || !Number.isFinite(coverage.line)
+        || typeof coverage.criticalBranch !== 'number' || !Number.isFinite(coverage.criticalBranch)) {
       blockers.push({ code: 'MISSING_OR_INVALID_COVERAGE' });
+    } else if (coverage.line < 0 || coverage.line > 100 || coverage.criticalBranch < 0 || coverage.criticalBranch > 100) {
+      blockers.push({ code: 'INVALID_COVERAGE_RANGE', line: coverage.line, criticalBranch: coverage.criticalBranch });
     } else {
       if (coverage.line < (minimumCoverage.line ?? 80)) {
         blockers.push({ code: 'LINE_COVERAGE_BELOW_THRESHOLD', actual: coverage.line, minimum: minimumCoverage.line ?? 80 });
@@ -71,6 +75,11 @@ export function evaluateOrderedCiMatrix({
       if (coverage.criticalBranch < (minimumCoverage.criticalBranch ?? 90)) {
         blockers.push({ code: 'CRITICAL_BRANCH_COVERAGE_BELOW_THRESHOLD', actual: coverage.criticalBranch, minimum: minimumCoverage.criticalBranch ?? 90 });
       }
+    }
+  }
+  for (const [os, run] of [['linux', linuxRun], ['windows', windowsRun]]) {
+    if (isPlainObject(run) && ((run.skippedTests ?? 0) > 0 || (run.failedTests ?? 0) > 0)) {
+      blockers.push({ code: 'SKIPPED_OR_FAILED_TESTS', os, skippedTests: run.skippedTests ?? 0, failedTests: run.failedTests ?? 0 });
     }
   }
 
