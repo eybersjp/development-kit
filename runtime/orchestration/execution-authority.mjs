@@ -138,6 +138,14 @@ export function loadExecutionTrustPolicy({ policyPath } = {}) {
   });
 }
 
+// Host/operator-controlled trust policy resolution via environment variable.
+// Never accepts workspace-relative paths or agent-authored inputs.
+export function resolveHostTrustPolicyFromEnvironment({ env = process.env } = {}) {
+  const policyPath = env?.DKF_EXECUTION_TRUST_POLICY_PATH;
+  if (!policyPath) return null;
+  return loadExecutionTrustPolicy({ policyPath });
+}
+
 function resolveTrustedAuthority(trustPolicy, authorityId, repository) {
   if (!trustPolicy || trustPolicy.schemaVersion !== '1.0.0' || !(trustPolicy.authorities instanceof Map)) {
     fail('Valid independently loaded execution trust policy is required');

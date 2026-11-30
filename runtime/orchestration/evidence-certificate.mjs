@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, sign, verify } from 'node:crypto';
 
 export class EvidenceCertificateError extends Error {
   constructor(message) {
@@ -94,6 +94,55 @@ export function verifyEvidenceCertificate(certificate, { expectedCommitSha = nul
     throw new EvidenceCertificateError('Evidence certificate treeSha mismatch');
   }
   return Object.freeze({ valid: true, certificateSha256: computed });
+}
+
+function certificateSigningBytes(certificate) {
+  verifyEvidenceCertificate(certificate);
+  return Buffer.from('DKF-EVIDENCE-CERTIFICATE-SIG-v1\n' + JSON.stringify(stableSort(certificate)), 'utf8');
+}
+
+export function signEvidenceCertificate({ certificate, privateKey, authorityId } = {}) {
+  if (typeof authorityId !== 'string' || !authorityId.trim()) {
+    throw new EvidenceCertificateError('authorityId is required to sign evidence certificate');
+  }
+  const bytes = certificateSigningBytes(certificate);
+  const signature = sign(null, bytes, privateKey).toString('base64');
+  return Object.freeze({
+    schemaVersion: '1.0.0',
+    authorityId: authorityId.trim(),
+    certificate,
+    signature,
+  });
+}
+
+export function verifyAuthenticatedEvidenceCertificate({
+  signedCertificate,
+  authority,
+  expectedCommitSha = null,
+  expectedTreeSha = null,
+} = {}) {
+  if (!signedCertificate || typeof signedCertificate !== 'object' || !signedCertificate.certificate || typeof signedCertificate.signature !== 'string') {
+    throw new EvidenceCertificateError('Signed evidence certificate is required');
+  }
+  if (!authority || typeof authority.id !== 'string' || !authority.publicKey) {
+    throw new EvidenceCertificateError('Trusted authority with Ed25519 publicKey is required');
+  }
+  if (signedCertificate.authorityId !== authority.id) {
+    throw new EvidenceCertificateError('Certificate authorityId does not match trusted authority');
+  }
+  const digestResult = verifyEvidenceCertificate(signedCertificate.certificate, { expectedCommitSha, expectedTreeSha });
+  let key;
+  try { key = createPublicKey(authority.publicKey); } catch { throw new EvidenceCertificateError('Invalid authority publicKey'); }
+  if (key.asymmetricKeyType !== 'ed25519') throw new EvidenceCertificateError('Authority publicKey must be Ed25519');
+  const sig = Buffer.from(signedCertificate.signature, 'base64');
+  if (sig.length !== 64 || !verify(null, certificateSigningBytes(signedCertificate.certificate), key, sig)) {
+    throw new EvidenceCertificateError('Evidence certificate cryptographic signature verification failed');
+  }
+  return Object.freeze({
+    authenticated: true,
+    authorityId: authority.id,
+    certificateSha256: digestResult.certificateSha256,
+  });
 }
 
 export function renderEvidenceCertificateMarkdown(certificate) {

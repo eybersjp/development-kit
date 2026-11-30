@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+
 export class PolicyGuardError extends Error {
   constructor(message, details = null) {
     super(message);
@@ -21,9 +23,14 @@ const WEAKENING_SIGNATURES = Object.freeze({
   'test-suite': [
     { code: 'TEST_SKIP_INTRODUCED', pattern: /^\+.*\b(?:test\.skip|it\.skip|describe\.skip|xit|xdescribe|skip:\s*true)\b/m },
     { code: 'TEST_TODO_INTRODUCED', pattern: /^\+.*\b(?:test\.todo|it\.todo|todo:\s*true)\b/m },
+    { code: 'ALWAYS_TRUE_ASSERTION_ADDED', pattern: /^\+.*(?:assert\.ok\(\s*true\s*\)|assert\.(?:strictEqual|equal)\(\s*true\s*,\s*true\s*\)|expect\(\s*true\s*\)\.toBe\(\s*true\s*\))/m },
+    { code: 'ASSERTION_DELETED', pattern: /^-.*\b(?:assert\.[a-zA-Z]+\(|expect\()/m },
+    { code: 'TEST_EARLY_RETURN_ADDED', pattern: /^\+\s*return\s*;/m },
   ],
   'policy-manifest': [
     { code: 'RELEASE_VALIDATE_SCRIPT_REMOVED', pattern: /^-\s*"release:validate"\s*:/m },
+    { code: 'COVERAGE_THRESHOLD_MODIFIED', pattern: /^[-+].*\b(?:minimumCoverage|criticalBranch)\b/m },
+    { code: 'ACCEPTANCE_CRITERIA_MODIFIED', pattern: /^[-+].*"acceptanceCriteria"\s*:/m },
   ],
 });
 
@@ -109,4 +116,37 @@ export function evaluatePolicyWeakening({
     protectedChanges: Object.freeze(protectedChanges),
     blockers: Object.freeze(blockers),
   });
+}
+
+// Derives changed files, deleted files, and exact diffs from authoritative Git
+// state rather than trusting a caller-supplied inventory.
+export function evaluateGitPolicyWeakening({
+  cwd = process.cwd(),
+  baseRef = 'HEAD~1',
+  headRef = 'HEAD',
+  approvals = [],
+  actorId = null,
+  contract = null,
+} = {}) {
+  const status = spawnSync('git', ['diff', '--name-status', baseRef, headRef], { cwd, encoding: 'utf8' });
+  if (status.status !== 0) {
+    throw new PolicyGuardError(`Unable to compute authoritative Git diff between ${baseRef} and ${headRef}`);
+  }
+  const changedFiles = [];
+  const deletedFiles = [];
+  const fileDiffs = {};
+  for (const line of status.stdout.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = line.split('\t');
+    const code = parts[0];
+    const filePath = parts[parts.length - 1];
+    if (code === 'D') {
+      deletedFiles.push(filePath);
+    } else {
+      changedFiles.push(filePath);
+      const diff = spawnSync('git', ['diff', '-U0', baseRef, headRef, '--', filePath], { cwd, encoding: 'utf8' });
+      if (diff.status === 0) fileDiffs[filePath] = diff.stdout;
+    }
+  }
+  return evaluatePolicyWeakening({ changedFiles, deletedFiles, fileDiffs, approvals, actorId, contract });
 }

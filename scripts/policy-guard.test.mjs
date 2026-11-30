@@ -53,3 +53,20 @@ test('EA-06 blocks unauthorized deletion of test suites and rejects self-approva
   assert.equal(ownerApproved.allowed, true);
   assert.deepEqual(ownerApproved.blockers, []);
 });
+
+test('RB-04 blocks always-true assertions, deleted assertions, early returns, coverage changes, and acceptance criteria weakening', () => {
+  const res = evaluatePolicyWeakening({
+    changedFiles: ['scripts/core.test.mjs', 'docs/engineering-assurance-ea04-contract.json'],
+    fileDiffs: {
+      'scripts/core.test.mjs': '- assert.equal(actual, expected);\n+ assert.ok(true);\n+ return;\n',
+      'docs/engineering-assurance-ea04-contract.json': '- "acceptanceCriteria": [...]\n+ "minimumCoverage": 10\n',
+    },
+    actorId: 'agent-1',
+  });
+  assert.equal(res.allowed, false);
+  assert.ok(res.blockers.some((b) => b.code === 'ALWAYS_TRUE_ASSERTION_ADDED'));
+  assert.ok(res.blockers.some((b) => b.code === 'ASSERTION_DELETED'));
+  assert.ok(res.blockers.some((b) => b.code === 'TEST_EARLY_RETURN_ADDED'));
+  assert.ok(res.blockers.some((b) => b.code === 'ACCEPTANCE_CRITERIA_MODIFIED'));
+  assert.ok(res.blockers.some((b) => b.code === 'COVERAGE_THRESHOLD_MODIFIED'));
+});

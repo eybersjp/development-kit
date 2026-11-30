@@ -3,6 +3,7 @@ import { loadCurrentRunState } from '../orchestration/orchestration-run.mjs';
 import { contractEvaluationFingerprint, loadRunEvaluation } from '../orchestration/evidence-store.mjs';
 import { decideAcceptance } from '../orchestration/acceptance-engine.mjs';
 import { evaluateReleaseGate } from '../orchestration/release-gate.mjs';
+import { resolveHostTrustPolicyFromEnvironment } from '../orchestration/execution-authority.mjs';
 import { loadConfigurationRegistry, evaluateConfigurationReadiness } from '../orchestration/configuration-readiness.mjs';
 
 export class AutopilotOrchestrationGateError extends Error {
@@ -62,12 +63,13 @@ function persistedDecision(state, binding, rootDir, options = {}) {
   if (['BLOCKED', 'WAITING_FOR_USER'].includes(configurationReadiness.state)) {
     throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete while configuration readiness gate is ' + configurationReadiness.state);
   }
+  const effectiveTrustPolicy = options.executionTrustPolicy ?? resolveHostTrustPolicyFromEnvironment();
   const decision = decideAcceptance({
     contract, verification: input.verification, reviews: input.reviews,
     controlManifests: input.controlManifests, approvals: input.approvals,
     architectureDrift: input.architectureDrift, configurationReadiness,
     executionReceipts: input.executionReceipts ?? [],
-    executionTrustPolicy: options.executionTrustPolicy ?? null,
+    executionTrustPolicy: effectiveTrustPolicy,
     expectedGitState: options.expectedGitState ?? null,
     rootDir,
   });
