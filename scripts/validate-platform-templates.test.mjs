@@ -273,24 +273,24 @@ test('force replaces a hard-linked adapter destination without modifying the ext
     throw error;
   }
 
-  const linkedSentinel = statSync(sentinel);
-  const linkedDestination = statSync(destination);
+  const linkedSentinel = statSync(sentinel, { bigint: true });
+  const linkedDestination = statSync(destination, { bigint: true });
   assert.equal(linkedDestination.dev, linkedSentinel.dev, 'test setup did not create a shared hard-link inode');
   assert.equal(linkedDestination.ino, linkedSentinel.ino, 'test setup did not create a shared hard-link inode');
-  assert.ok(linkedSentinel.nlink >= 2, 'test setup did not increase the external inode link count');
+  assert.ok(linkedSentinel.nlink >= 2n, 'test setup did not increase the external inode link count');
 
   installPlatformAdapters({ targetDir: project, platforms: ['cursor'], force: true });
 
   assert.equal(readFileSync(sentinel, 'utf8'), 'external sentinel\n');
   assert.equal(readFileSync(destination, 'utf8'), readFileSync(PLATFORM_ADAPTERS.cursor.templatePath, 'utf8'));
 
-  const replacedSentinel = statSync(sentinel);
-  const replacedDestination = statSync(destination);
+  const replacedSentinel = statSync(sentinel, { bigint: true });
+  const replacedDestination = statSync(destination, { bigint: true });
   assert.ok(
     replacedDestination.dev !== replacedSentinel.dev || replacedDestination.ino !== replacedSentinel.ino,
     'force updated the shared hard-link inode in place instead of replacing the destination entry',
   );
-  assert.equal(replacedSentinel.nlink, linkedSentinel.nlink - 1, 'replacement did not detach the destination hard link');
+  assert.equal(replacedSentinel.nlink, linkedSentinel.nlink - 1n, 'replacement did not detach the destination hard link');
 });
 
 test('full install preflights every destination before performing any writes', (t) => {
