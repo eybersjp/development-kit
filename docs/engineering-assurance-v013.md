@@ -11,7 +11,7 @@ Preserve existing Development Contracts, nine-stage lifecycle, acceptance engine
 | EA-02 | Bind acceptance evaluation to active run and contract identity | Implemented; existing CI passed on Ubuntu and Windows (run 46348910415) |
 | EA-03 | Prevent caller-authored completion using persisted, recomputed verification and acceptance; legacy migration fails closed | Accepted on 4a30551; owner-supplied independent Antigravity review and ordered CI 46415389025 |
 | EA-04 | Bind evidence to executed commands, results, tested tree and hashes; reject fabricated, failed, stale or replayed evidence | Verified on 54025e3; ordered CI 46458146432 passed (Ubuntu 141986679653, Windows 141987260515); Codex findings remediated |
-| EA-05 | Stack-aware Definition of Done, requirement-to-test mapping and applicable independent roles | Implemented; local tests pass; ordered CI and independent Codex review pending |
+| EA-05 | Stack-aware Definition of Done, requirement-to-test mapping and applicable independent roles | Implemented & wired into acceptance-engine; Codex review defects remediated; ordered CI pending |
 | EA-06 | Protect tests, CI, requirement policy and approval boundaries from unauthorized weakening | Outstanding |
 | EA-07 | Clean Linux then Windows CI, coverage, security, mutation, browser/API/database checks as applicable | Outstanding |
 | EA-08 | Staging smoke, production configuration, rollback and release gate | Outstanding |

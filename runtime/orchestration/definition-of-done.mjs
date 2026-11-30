@@ -86,9 +86,22 @@ export function resolveDefinitionOfDone({
 
   for (const rawStack of stacks) {
     const stackId = nonEmptyString(rawStack, 'stack id');
-    const profile = customProfiles[stackId] ?? STACK_DOD_PROFILES[stackId];
+    const builtIn = STACK_DOD_PROFILES[stackId];
+    if (builtIn && Object.hasOwn(customProfiles, stackId)) {
+      throw new DefinitionOfDoneError(`Custom profile cannot override built-in stack DoD profile: ${stackId}`);
+    }
+    const profile = builtIn ?? customProfiles[stackId];
     if (!isPlainObject(profile)) {
       throw new DefinitionOfDoneError(`Unknown stack DoD profile: ${stackId}`);
+    }
+    if (!builtIn) {
+      if (!Array.isArray(profile.requiredVerificationClasses) || profile.requiredVerificationClasses.length === 0
+          || !Array.isArray(profile.requiredIndependentRoles) || profile.requiredIndependentRoles.length === 0) {
+        throw new DefinitionOfDoneError(`Custom stack DoD profile ${stackId} must declare non-empty verification classes and independent roles`);
+      }
+      if ((profile.minimumCoverage?.line ?? 0) < 80 || (profile.minimumCoverage?.criticalBranch ?? 0) < 90) {
+        throw new DefinitionOfDoneError(`Custom stack DoD profile ${stackId} cannot weaken minimum coverage floors below 80/90`);
+      }
     }
     resolvedStacks.push(stackId);
     for (const cls of profile.requiredVerificationClasses ?? []) classes.add(nonEmptyString(cls, 'verification class'));
@@ -112,8 +125,11 @@ export function resolveDefinitionOfDone({
       throw new DefinitionOfDoneError('Every DoD exception must be explicitly approved with id, approvalId, kind, and reason');
     }
     const target = nonEmptyString(ex.target, 'exception.target');
-    if (ex.kind === 'verification-class') classes.delete(target);
-    if (ex.kind === 'role') roles.delete(target);
+    const targetSet = ex.kind === 'verification-class' ? classes : roles;
+    if (!targetSet.has(target)) {
+      throw new DefinitionOfDoneError(`DoD exception target is not present in resolved profile: ${target}`);
+    }
+    targetSet.delete(target);
     appliedExceptions.push(Object.freeze({
       id: ex.id.trim(),
       approvalId: ex.approvalId.trim(),
@@ -156,10 +172,19 @@ export function validateRequirementTestMapping({
     if (reqMap.has(id)) throw new DefinitionOfDoneError(`Duplicate requirement id: ${id}`);
     reqMap.set(id, { id, critical: req.critical === true });
   }
-  const critSet = new Set(criteria.map((c) => nonEmptyString(c?.id, 'criterion.id')));
+  const critMap = new Map();
+  for (const c of criteria) {
+    const id = nonEmptyString(c?.id, 'criterion.id');
+    critMap.set(id, {
+      id,
+      requirementId: typeof c.requirementId === 'string' && c.requirementId.trim() ? c.requirementId.trim() : null,
+      requiredEvidence: c.requiredEvidence !== false,
+    });
+  }
 
   const blockers = [];
   const mappingsByReq = new Map();
+  const passedCriteria = new Set();
   const passedClasses = new Set();
 
   for (const mapping of testMappings) {
@@ -173,8 +198,13 @@ export function validateRequirementTestMapping({
     const vClass = typeof mapping.verificationClass === 'string' ? mapping.verificationClass.trim() : '';
     const status = typeof mapping.status === 'string' ? mapping.status.trim().toUpperCase() : '';
 
-    if (!reqMap.has(reqId) || !critSet.has(critId) || !testId || !vClass) {
+    const crit = critMap.get(critId);
+    if (!reqMap.has(reqId) || !crit || !testId || !vClass) {
       blockers.push({ code: 'ORPHAN_TEST_MAPPING', requirementId: reqId || null, criterionId: critId || null, testId: testId || null });
+      continue;
+    }
+    if (crit.requirementId && crit.requirementId !== reqId) {
+      blockers.push({ code: 'CRITERION_REQUIREMENT_MISMATCH', criterionId: critId, expectedRequirementId: crit.requirementId, actualRequirementId: reqId });
       continue;
     }
     if (!mappingsByReq.has(reqId)) mappingsByReq.set(reqId, []);
@@ -182,8 +212,15 @@ export function validateRequirementTestMapping({
 
     if (status === 'PASS') {
       passedClasses.add(vClass);
+      passedCriteria.add(critId);
     } else {
       blockers.push({ code: 'FAILED_MAPPED_TEST', requirementId: reqId, criterionId: critId, testId, status });
+    }
+  }
+
+  for (const [critId, crit] of critMap.entries()) {
+    if (crit.requiredEvidence && !passedCriteria.has(critId)) {
+      blockers.push({ code: 'UNMAPPED_CRITERION', criterionId: critId });
     }
   }
 
@@ -249,8 +286,13 @@ export function evaluateApplicableRoles({
       blockers.push({ code: 'INVALID_REVIEW_ENTRY' });
       continue;
     }
-    if (implementationActorId && review.actorId && review.actorId === implementationActorId) {
-      blockers.push({ code: 'SELF_REVIEW_FORBIDDEN', role: review.role, actorId: review.actorId });
+    const actorId = typeof review.actorId === 'string' && review.actorId.trim() ? review.actorId.trim() : null;
+    if (!actorId) {
+      blockers.push({ code: 'MISSING_REVIEWER_ACTOR_ID', role: review.role });
+      continue;
+    }
+    if (implementationActorId && actorId === implementationActorId) {
+      blockers.push({ code: 'SELF_REVIEW_FORBIDDEN', role: review.role, actorId });
       continue;
     }
     if (review.verdict === 'PASS') {

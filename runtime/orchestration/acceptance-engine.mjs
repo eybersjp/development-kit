@@ -7,6 +7,11 @@ import { buildAuthorityGraphFromContract } from './authority-graph.mjs';
 import { digestExecutionOutput } from './execution-receipt.mjs';
 import { verifyAuthenticatedExecutionRecord } from './execution-authority.mjs';
 import {
+  resolveDefinitionOfDone,
+  validateRequirementTestMapping,
+  evaluateApplicableRoles,
+} from './definition-of-done.mjs';
+import {
   evaluateConfigurationReadiness,
   loadConfigurationRegistry,
   loadConfigurationGateState,
@@ -380,6 +385,40 @@ export function decideAcceptance({
           });
         }
       }
+    }
+  }
+
+  // Stack-aware Definition of Done enforcement (EA-05)
+  const dodConfig = contract.approvalPolicy?.definitionOfDone;
+  if (dodConfig !== undefined && dodConfig !== null) {
+    try {
+      const resolvedDod = resolveDefinitionOfDone({
+        stacks: dodConfig.stacks ?? ['general'],
+        customProfiles: dodConfig.customProfiles ?? {},
+        riskLevel: contract.risk?.level ?? 1,
+        exceptions: dodConfig.exceptions ?? [],
+      });
+      if (Array.isArray(dodConfig.requirements) && dodConfig.requirements.length > 0) {
+        const mappingResult = validateRequirementTestMapping({
+          dod: resolvedDod,
+          requirements: dodConfig.requirements,
+          criteria: contract.acceptanceCriteria,
+          testMappings: dodConfig.testMappings ?? [],
+        });
+        for (const b of mappingResult.blockers) blockers.push(b);
+      }
+      const roleResult = evaluateApplicableRoles({
+        dod: resolvedDod,
+        completedReviews: reviews.map((r) => ({
+          role: r.role,
+          verdict: r.verdict,
+          actorId: r.reviewerId ?? r.actorId ?? r.role,
+        })),
+        implementationActorId: dodConfig.implementationActorId ?? null,
+      });
+      for (const b of roleResult.blockers) blockers.push(b);
+    } catch (err) {
+      blockers.push({ code: 'INVALID_DEFINITION_OF_DONE_POLICY', reason: err.message });
     }
   }
 

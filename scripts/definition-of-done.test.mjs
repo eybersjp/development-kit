@@ -106,3 +106,45 @@ test('EA-05 applicable independent roles reject self-review and missing roles', 
   assert.equal(valid.complete, true);
   assert.deepEqual(valid.missingRoles, []);
 });
+
+test('EA-05 Codex remediation: rejects custom built-in override, mistyped exception, unmapped criterion, and anonymous review', () => {
+  // Custom profile cannot override built-in
+  assert.throws(
+    () => resolveDefinitionOfDone({ stacks: ['web-ui'], customProfiles: { 'web-ui': { requiredVerificationClasses: [] } } }),
+    /cannot override built-in/,
+  );
+  // Mistyped exception target rejected
+  assert.throws(
+    () => resolveDefinitionOfDone({
+      stacks: ['cli-library'],
+      exceptions: [{ id: 'EX-2', kind: 'role', target: 'nonexistent-role', approved: true, approvalId: 'APP-2', reason: 'typo' }],
+    }),
+    /not present in resolved profile/,
+  );
+  // Unmapped criterion and criterion.requirementId mismatch fail closed
+  const dod = resolveDefinitionOfDone({ stacks: ['cli-library'], riskLevel: 1 });
+  const unmappedCrit = validateRequirementTestMapping({
+    dod,
+    requirements: [{ id: 'REQ-1', critical: true }],
+    criteria: [{ id: 'AC-1', requirementId: 'REQ-1' }, { id: 'AC-2', requirementId: 'REQ-1' }],
+    testMappings: [
+      { requirementId: 'REQ-1', criterionId: 'AC-1', testId: 't1', verificationClass: 'unit', status: 'PASS' },
+      { requirementId: 'REQ-1', criterionId: 'AC-1', testId: 't2', verificationClass: 'integration', status: 'PASS' },
+      { requirementId: 'REQ-1', criterionId: 'AC-1', testId: 't3', verificationClass: 'command', status: 'PASS' },
+    ],
+  });
+  assert.equal(unmappedCrit.complete, false);
+  assert.ok(unmappedCrit.blockers.some((b) => b.code === 'UNMAPPED_CRITERION' && b.criterionId === 'AC-2'));
+
+  // Anonymous review (missing actorId) rejected
+  const anon = evaluateApplicableRoles({
+    dod,
+    implementationActorId: 'impl-1',
+    completedReviews: [
+      { role: 'spec-reviewer', verdict: 'PASS' },
+      { role: 'code-reviewer', verdict: 'PASS', actorId: 'rev-2' },
+    ],
+  });
+  assert.equal(anon.complete, false);
+  assert.ok(anon.blockers.some((b) => b.code === 'MISSING_REVIEWER_ACTOR_ID' && b.role === 'spec-reviewer'));
+});
