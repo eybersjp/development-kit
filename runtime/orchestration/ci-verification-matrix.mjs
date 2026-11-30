@@ -49,11 +49,15 @@ export function evaluateOrderedCiMatrix({
     }
   }
 
-  if (isPlainObject(linuxRun) && isPlainObject(windowsRun) && linuxRun.completedAt && windowsRun.startedAt) {
-    const linuxEnd = parseIsoTime(linuxRun.completedAt, 'linuxRun.completedAt');
-    const winStart = parseIsoTime(windowsRun.startedAt, 'windowsRun.startedAt');
-    if (winStart < linuxEnd) {
-      blockers.push({ code: 'CI_ORDERING_VIOLATION', detail: 'Windows CI started before Linux CI completed' });
+  if (isPlainObject(linuxRun) && isPlainObject(windowsRun)) {
+    if (!linuxRun.completedAt || !windowsRun.startedAt) {
+      blockers.push({ code: 'MISSING_CI_ORDERING_TIMESTAMPS', detail: 'linuxRun.completedAt and windowsRun.startedAt are required to prove ordering' });
+    } else {
+      const linuxEnd = parseIsoTime(linuxRun.completedAt, 'linuxRun.completedAt');
+      const winStart = parseIsoTime(windowsRun.startedAt, 'windowsRun.startedAt');
+      if (winStart < linuxEnd) {
+        blockers.push({ code: 'CI_ORDERING_VIOLATION', detail: 'Windows CI started before Linux CI completed' });
+      }
     }
   }
 

@@ -26,6 +26,9 @@ export function buildCrossRepositoryAssuranceView({ repositories = [] } = {}) {
         });
         verified = res.valid;
         certificateSha256 = res.certificateSha256;
+        if (repo.certificate.repository !== repoId) {
+          blockers.push({ code: 'CERTIFICATE_REPOSITORY_MISMATCH', repository: repoId, certificateRepository: repo.certificate.repository });
+        }
         for (const b of repo.certificate.blockers ?? []) {
           blockers.push({ ...b, repository: repoId });
         }
@@ -34,6 +37,9 @@ export function buildCrossRepositoryAssuranceView({ repositories = [] } = {}) {
         }
         if (!repo.certificate.ciPassed) {
           blockers.push({ code: 'ORDERED_CI_NOT_PASSED', repository: repoId });
+        }
+        if (repo.certificate.releaseVerdict !== 'AUTHORIZED' && blockers.length === 0) {
+          blockers.push({ code: 'RELEASE_GATE_NOT_AUTHORIZED', repository: repoId });
         }
         verdict = blockers.length === 0 && repo.certificate.releaseVerdict === 'AUTHORIZED'
           ? 'AUTHORIZED'

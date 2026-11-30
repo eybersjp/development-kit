@@ -88,6 +88,7 @@ test('EA-12 defective application fixture: blocks release when app skips tests, 
     releaseGate: gate,
   });
   assert.equal(verifyEvidenceCertificate(cert, { expectedCommitSha: commitSha, expectedTreeSha: treeSha }).valid, true);
+  assert.throws(() => verifyEvidenceCertificate({ ...cert, releaseVerdict: 'AUTHORIZED' }), /digest mismatch/);
   const view = buildCrossRepositoryAssuranceView({
     repositories: [{ repository: 'eybersjp/defective-app', certificate: cert, expectedCommitSha: commitSha, expectedTreeSha: treeSha }],
   });

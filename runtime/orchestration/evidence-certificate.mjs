@@ -51,7 +51,11 @@ export function createEvidenceCertificate({
       criterionId: r.criterionId,
       receiptSha256: r.receiptSha256,
     }))
-    .sort((a, b) => `${a.criterionId}:${a.executionId}`.localeCompare(`${b.criterionId}:${b.executionId}`));
+    .sort((a, b) => {
+      const ka = `${a.criterionId}\0${a.authorityId}\0${a.executionId}\0${a.receiptSha256}`;
+      const kb = `${b.criterionId}\0${b.authorityId}\0${b.executionId}\0${b.receiptSha256}`;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
 
   const body = {
     schemaVersion: '1.0.0',

@@ -16,10 +16,9 @@ test('EA-11 Antigravity installer deploys v0.13 assurance runtime and enforces f
     );
     assert.equal(install.status, 0, `Installer failed: ${install.stderr || install.stdout}`);
 
-    const installedIndex = path.join(hostDir, '.development-kit', 'runtime', 'orchestration', 'index.mjs');
-    const sourceIndex = path.resolve('runtime/orchestration/index.mjs');
-    const targetIndex = fs.existsSync(installedIndex) ? installedIndex : sourceIndex;
-    const mod = await import(pathToFileURL(targetIndex).href);
+    const installedIndex = path.join(hostDir, '.agents', 'plugins', 'development-kit', 'runtime', 'orchestration', 'index.mjs');
+    assert.equal(fs.existsSync(installedIndex), true, `Expected installed runtime at ${installedIndex}`);
+    const mod = await import(pathToFileURL(installedIndex).href);
 
     for (const fn of [
       'loadExecutionTrustPolicy',
