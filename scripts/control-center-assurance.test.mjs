@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 
-import { createEvidenceCertificate } from '../runtime/orchestration/index.mjs';
+import { createEvidenceCertificate, signEvidenceCertificate } from '../runtime/orchestration/index.mjs';
 import { buildCrossRepositoryAssuranceView } from '../runtime/control-center/assurance-view.mjs';
 
 const commitSha = 'a'.repeat(40);
 const treeSha = 'b'.repeat(40);
 
-test('EA-10 Control Center aggregates evidence-backed cross-repository assurance and fails closed on tampered or blocked repos', () => {
+test('EA-10 Control Center requires Ed25519 authenticated certificates and fails closed on unsigned, tampered, or missing certs', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const authority = { id: 'cc-auth-1', publicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString() };
+
   const validCert = createEvidenceCertificate({
     repository: 'eybersjp/development-kit',
     commitSha,
@@ -18,24 +22,33 @@ test('EA-10 Control Center aggregates evidence-backed cross-repository assurance
     ciMatrix: { passed: true, blockers: [] },
     releaseGate: { verdict: 'AUTHORIZED', blockers: [] },
   });
-  const tamperedCert = { ...validCert, releaseVerdict: 'BLOCKED' };
+  const signedCert = signEvidenceCertificate({ certificate: validCert, privateKey, authorityId: 'cc-auth-1' });
 
   const allPass = buildCrossRepositoryAssuranceView({
-    repositories: [{ repository: 'eybersjp/development-kit', certificate: validCert, expectedCommitSha: commitSha, expectedTreeSha: treeSha }],
+    repositories: [{ repository: 'eybersjp/development-kit', signedCertificate: signedCert, authority, expectedCommitSha: commitSha, expectedTreeSha: treeSha }],
   });
   assert.equal(allPass.overallVerdict, 'AUTHORIZED');
   assert.equal(allPass.totalBlockers, 0);
 
+  // Unsigned certificate (digest-only) must be blocked
+  const unsigned = buildCrossRepositoryAssuranceView({
+    repositories: [{ repository: 'eybersjp/development-kit', certificate: validCert, expectedCommitSha: commitSha, expectedTreeSha: treeSha }],
+  });
+  assert.equal(unsigned.overallVerdict, 'BLOCKED');
+  assert.ok(unsigned.repositories[0].blockers.some((b) => b.code === 'MISSING_AUTHENTICATED_EVIDENCE_CERTIFICATE'));
+
+  // Tampered signed certificate must be blocked
+  const tampered = { ...signedCert, certificate: { ...validCert, releaseVerdict: 'BLOCKED' } };
   const mixed = buildCrossRepositoryAssuranceView({
     repositories: [
-      { repository: 'eybersjp/development-kit', certificate: validCert, expectedCommitSha: commitSha, expectedTreeSha: treeSha },
-      { repository: 'eybersjp/other-repo', certificate: tamperedCert },
-      { repository: 'eybersjp/missing-repo', certificate: null },
+      { repository: 'eybersjp/development-kit', signedCertificate: signedCert, authority, expectedCommitSha: commitSha, expectedTreeSha: treeSha },
+      { repository: 'eybersjp/other-repo', signedCertificate: tampered, authority },
+      { repository: 'eybersjp/missing-repo', signedCertificate: null },
     ],
   });
   assert.equal(mixed.overallVerdict, 'BLOCKED');
   assert.equal(mixed.authorizedRepositories, 1);
   assert.equal(mixed.blockedRepositories, 2);
   assert.ok(mixed.repositories[1].blockers.some((b) => b.code === 'INVALID_EVIDENCE_CERTIFICATE'));
-  assert.ok(mixed.repositories[2].blockers.some((b) => b.code === 'MISSING_EVIDENCE_CERTIFICATE'));
+  assert.ok(mixed.repositories[2].blockers.some((b) => b.code === 'MISSING_AUTHENTICATED_EVIDENCE_CERTIFICATE'));
 });

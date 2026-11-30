@@ -11,6 +11,7 @@ import {
   validateRequirementTestMapping,
   evaluateApplicableRoles,
 } from './definition-of-done.mjs';
+import { evaluatePolicyWeakening } from './policy-guard.mjs';
 import {
   evaluateConfigurationReadiness,
   loadConfigurationRegistry,
@@ -422,6 +423,22 @@ export function decideAcceptance({
       for (const b of roleResult.blockers) blockers.push(b);
     } catch (err) {
       blockers.push({ code: 'INVALID_DEFINITION_OF_DONE_POLICY', reason: err.message });
+    }
+  }
+
+  // Operational Policy Guard enforcement in acceptance path
+  const policyGuardConfig = contract.approvalPolicy?.policyGuard;
+  if (policyGuardConfig !== undefined && policyGuardConfig !== null) {
+    const guardResult = evaluatePolicyWeakening({
+      changedFiles: policyGuardConfig.changedFiles ?? [],
+      deletedFiles: policyGuardConfig.deletedFiles ?? [],
+      fileDiffs: policyGuardConfig.fileDiffs ?? {},
+      approvals,
+      actorId: policyGuardConfig.actorId ?? null,
+      contract,
+    });
+    if (!guardResult.allowed) {
+      for (const b of guardResult.blockers) blockers.push({ ...b, source: 'policy-guard' });
     }
   }
 

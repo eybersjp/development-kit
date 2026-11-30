@@ -24,7 +24,6 @@ export function verifyReleaseAuthorizationFile({
   expectedCommitSha = null,
   expectedTreeSha = null,
   authority = null,
-  requireSignature = false,
 } = {}) {
   if (typeof evidencePath !== 'string' || !evidencePath.trim()) {
     throw new Error('Release authorization evidence path is required');
@@ -38,22 +37,26 @@ export function verifyReleaseAuthorizationFile({
     ? { commitSha: expectedCommitSha, treeSha: expectedTreeSha }
     : measureGitCandidate(cwd);
 
-  if (requireSignature || raw.signedCertificate) {
-    verifyAuthenticatedEvidenceCertificate({
-      signedCertificate: raw.signedCertificate,
-      authority,
-      expectedCommitSha: measured.commitSha,
-      expectedTreeSha: measured.treeSha,
-    });
+  // Mandatory Ed25519 cryptographic authentication — never optional.
+  if (!raw.signedCertificate || !authority) {
+    throw new Error('Authenticated Ed25519 signedCertificate and pinned authority are mandatory for release authorization');
   }
+  verifyAuthenticatedEvidenceCertificate({
+    signedCertificate: raw.signedCertificate,
+    authority,
+    expectedCommitSha: measured.commitSha,
+    expectedTreeSha: measured.treeSha,
+  });
 
-  const ciMatrix = raw.ciMatrixInput
-    ? evaluateOrderedCiMatrix({
-        ...raw.ciMatrixInput,
-        expectedCommitSha: measured.commitSha,
-        expectedTreeSha: measured.treeSha,
-      })
-    : raw.ciMatrix;
+  // Mandatory ordered CI matrix recomputation — never trust caller-supplied ciMatrix.passed.
+  if (!raw.ciMatrixInput) {
+    throw new Error('Authoritative ciMatrixInput is mandatory for release authorization');
+  }
+  const ciMatrix = evaluateOrderedCiMatrix({
+    ...raw.ciMatrixInput,
+    expectedCommitSha: measured.commitSha,
+    expectedTreeSha: measured.treeSha,
+  });
 
   // Never trust a caller-authored verdict/authorized flag; always recompute.
   const gate = evaluateReleaseGate({

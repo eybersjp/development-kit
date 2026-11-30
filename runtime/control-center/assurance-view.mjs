@@ -3,7 +3,7 @@ import {
   verifyAuthenticatedEvidenceCertificate,
 } from '../orchestration/evidence-certificate.mjs';
 
-export function buildCrossRepositoryAssuranceView({ repositories = [], requireAuthenticatedCertificate = false } = {}) {
+export function buildCrossRepositoryAssuranceView({ repositories = [] } = {}) {
   if (!Array.isArray(repositories)) {
     throw new Error('repositories must be an array');
   }
@@ -19,26 +19,18 @@ export function buildCrossRepositoryAssuranceView({ repositories = [], requireAu
     let verdict = 'BLOCKED';
     let certificateSha256 = null;
 
-    if (!repo?.certificate && !repo?.signedCertificate) {
-      blockers.push({ code: 'MISSING_EVIDENCE_CERTIFICATE', repository: repoId });
+    if (!repo?.signedCertificate) {
+      blockers.push({ code: 'MISSING_AUTHENTICATED_EVIDENCE_CERTIFICATE', repository: repoId });
     } else {
       try {
-        const activeCert = repo.signedCertificate?.certificate ?? repo.certificate;
-        let res;
-        if (requireAuthenticatedCertificate || repo.signedCertificate) {
-          const auth = verifyAuthenticatedEvidenceCertificate({
-            signedCertificate: repo.signedCertificate,
-            authority: repo.authority,
-            expectedCommitSha: repo.expectedCommitSha ?? null,
-            expectedTreeSha: repo.expectedTreeSha ?? null,
-          });
-          res = { valid: auth.authenticated, certificateSha256: auth.certificateSha256 };
-        } else {
-          res = verifyEvidenceCertificate(activeCert, {
-            expectedCommitSha: repo.expectedCommitSha ?? null,
-            expectedTreeSha: repo.expectedTreeSha ?? null,
-          });
-        }
+        const activeCert = repo.signedCertificate.certificate;
+        const auth = verifyAuthenticatedEvidenceCertificate({
+          signedCertificate: repo.signedCertificate,
+          authority: repo.authority,
+          expectedCommitSha: repo.expectedCommitSha ?? null,
+          expectedTreeSha: repo.expectedTreeSha ?? null,
+        });
+        const res = { valid: auth.authenticated, certificateSha256: auth.certificateSha256 };
         verified = res.valid;
         certificateSha256 = res.certificateSha256;
         if (activeCert.repository !== repoId) {
