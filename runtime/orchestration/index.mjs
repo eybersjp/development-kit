@@ -75,7 +75,19 @@ export function createRoleContext({ contract, role, rootDir = process.cwd(), rep
   });
 }
 
-export function evaluateRun({ run, contract, verification, reviews, controlManifests, approvals, architectureDrift, rootDir = process.cwd() } = {}) {
+export function evaluateRun({
+  run,
+  contract,
+  verification,
+  reviews,
+  controlManifests,
+  approvals,
+  architectureDrift,
+  executionReceipts = [],
+  executionTrustPolicy = null,
+  expectedGitState = null,
+  rootDir = process.cwd(),
+} = {}) {
   if (run?.contractId !== contract?.contractId || run?.taskId !== contract?.taskId
       || run?.sourceFingerprint !== contract?.sourceFingerprint) {
     throw new Error('Orchestration run does not match Development Contract');
@@ -98,6 +110,9 @@ export function evaluateRun({ run, contract, verification, reviews, controlManif
     controlManifests,
     approvals,
     architectureDrift,
+    executionReceipts,
+    executionTrustPolicy,
+    expectedGitState,
     rootDir,
   });
   const updatedRun = updateRun(run, {
@@ -105,7 +120,7 @@ export function evaluateRun({ run, contract, verification, reviews, controlManif
     acceptanceState: acceptance.state,
     state: acceptance.state === 'ACCEPTED' ? 'ACCEPTED' : acceptance.state === 'BLOCKED' ? 'BLOCKED' : 'PAUSED',
   });
-  persistRunEvaluation({ run: updatedRun, contract, verification, reviews, controlManifests, approvals, architectureDrift }, rootDir);
+  persistRunEvaluation({ run: updatedRun, contract, verification, reviews, controlManifests, approvals, architectureDrift, executionReceipts }, rootDir);
   persistRunStateRevision(updatedRun, rootDir);
   if (['ACCEPTED', 'BLOCKED'].includes(updatedRun.state)) persistFinalRunState(updatedRun, rootDir);
   return { acceptance, run: updatedRun };
@@ -155,6 +170,7 @@ export * from './execution-receipt.mjs';
 export * from './execution-challenge-ledger.mjs';
 export * from './github-ci-authority.mjs';
 export * from './github-attestation-authority.mjs';
+export * from './execution-authority.mjs';
 export * from './reconciliation.mjs';
 export * from './plan-validator.mjs';
 export * from './authority-graph.mjs';

@@ -161,4 +161,48 @@ export class ExecutionChallengeLedger {
     reserve(path.join(this.#executions, executionKey + '.json'), record, 'Execution identity already consumed');
     return Object.freeze({ ...result, challenge: nonce, consumedAt: now });
   }
+
+  verifyConsumed({ receipt, payload, authority, stdout, stderr } = {}) {
+    const kind = authorityKind(authority);
+    const activePayload = kind === 'ed25519' ? receipt?.payload : payload;
+    const nonce = activePayload?.challenge;
+    validateNonce(nonce);
+    const issued = readRecord(path.join(this.#issued, nonce + '.json'), 'issued execution challenge');
+    const consumed = readRecord(path.join(this.#consumed, nonce + '.json'), 'consumed execution challenge');
+    if (issued?.schemaVersion !== '1.0.0' || issued.expected?.challenge !== nonce ||
+        !Number.isSafeInteger(issued.expiresAt) ||
+        issued.expiresAt !== issued.expected.notBefore + issued.expected.maxAgeMs) {
+      fail('Invalid issued execution challenge record');
+    }
+    if ((issued.authorityKind ?? 'ed25519') !== kind) fail('Execution authority kind differs from issued challenge');
+    if (issued.authorityKeyFingerprint !== keyFingerprint(authority)) fail('Execution authority key differs from issued challenge');
+    if (consumed?.schemaVersion !== '1.0.0' || consumed.challenge !== nonce ||
+        !Number.isSafeInteger(consumed.consumedAt) || consumed.consumedAt < issued.expected.notBefore ||
+        consumed.consumedAt >= issued.expiresAt) {
+      fail('Invalid consumed execution challenge record');
+    }
+    const executionKey = digestExecutionOutput(JSON.stringify([consumed.authorityId, consumed.executionId])).slice(7);
+    const execution = readRecord(path.join(this.#executions, executionKey + '.json'), 'consumed execution identity');
+    if (execution?.schemaVersion !== '1.0.0' || execution.challenge !== nonce ||
+        execution.authorityId !== consumed.authorityId || execution.executionId !== consumed.executionId ||
+        execution.receiptSha256 !== consumed.receiptSha256 || execution.consumedAt !== consumed.consumedAt) {
+      fail('Consumed execution identity record mismatch');
+    }
+    const bound = kind === 'ed25519'
+      ? verifyExecutionReceipt({ receipt, expected: issued.expected, authority, stdout, stderr, now: consumed.consumedAt })
+      : validateExecutionReceiptBindings({ payload, expected: issued.expected, stdout, stderr, now: consumed.consumedAt });
+    if (bound.authorityId !== consumed.authorityId || bound.executionId !== consumed.executionId ||
+        bound.receiptSha256 !== consumed.receiptSha256) {
+      fail('Consumed execution receipt digest mismatch');
+    }
+    return Object.freeze({
+      verified: true,
+      ...bound,
+      authorityKind: kind,
+      authorityKeyFingerprint: issued.authorityKeyFingerprint,
+      challenge: nonce,
+      consumedAt: consumed.consumedAt,
+      expected: structuredClone(issued.expected),
+    });
+  }
 }

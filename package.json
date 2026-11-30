@@ -62,7 +62,7 @@
     "autopilot:test": "node --test scripts/autopilot.test.mjs",
     "orchestration:validate": "node --test scripts/orchestration-contract.test.mjs",
     "execution-safety:validate": "node --test scripts/execution-safety.test.mjs scripts/execution-safety-policy.test.mjs scripts/execution-broker.test.mjs",
-    "evidence:validate": "node --test scripts/evidence-coverage.test.mjs scripts/evidence-trust.test.mjs scripts/execution-receipt.test.mjs scripts/execution-challenge-ledger.test.mjs scripts/github-ci-authority.test.mjs scripts/github-attestation-authority.test.mjs",
+    "evidence:validate": "node --test scripts/evidence-coverage.test.mjs scripts/evidence-trust.test.mjs scripts/execution-receipt.test.mjs scripts/execution-challenge-ledger.test.mjs scripts/github-ci-authority.test.mjs scripts/github-attestation-authority.test.mjs scripts/execution-authority.test.mjs",
     "orchestration-core:validate": "node --test scripts/orchestration-core.test.mjs scripts/verification-isolation.test.mjs",
     "orchestration-integration:validate": "node --test scripts/orchestration-integration.test.mjs",
     "v09-reliability:validate": "node --test scripts/v09-reliability-regression.test.mjs scripts/orchestration-failclosed.test.mjs scripts/verification-evidence-type.test.mjs scripts/plan-validator-independence.test.mjs scripts/autopilot-orchestration-continuity.test.mjs scripts/orchestration-run-resume.test.mjs scripts/review-acceptance-provenance.test.mjs scripts/v09-version-consistency.test.mjs",

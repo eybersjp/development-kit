@@ -22,7 +22,7 @@ function requiredString(value, label) {
 
 const protectedStages = new Set(['VERIFY', 'REVIEW', 'COMPLETE']);
 
-function persistedDecision(state, binding, rootDir) {
+function persistedDecision(state, binding, rootDir, options = {}) {
   const { activeContractId, activeRunId, sourceFingerprint } = binding;
   const contract = loadDevelopmentContract(activeContractId, rootDir);
   const run = loadCurrentRunState(activeContractId, activeRunId, rootDir);
@@ -64,7 +64,11 @@ function persistedDecision(state, binding, rootDir) {
   const decision = decideAcceptance({
     contract, verification: input.verification, reviews: input.reviews,
     controlManifests: input.controlManifests, approvals: input.approvals,
-    architectureDrift: input.architectureDrift, configurationReadiness, rootDir,
+    architectureDrift: input.architectureDrift, configurationReadiness,
+    executionReceipts: input.executionReceipts ?? [],
+    executionTrustPolicy: options.executionTrustPolicy ?? null,
+    expectedGitState: options.expectedGitState ?? null,
+    rootDir,
   });
   if (decision.verificationVerdict !== 'PASS' || decision.blockers.length ||
       decision.state !== run.acceptanceState || run.verificationVerdict !== 'PASS' ||
@@ -89,7 +93,7 @@ function persistedDecision(state, binding, rootDir) {
   return { contract, run, decision, configurationReadiness };
 }
 
-export function enforceAutopilotOrchestrationGate(state, result, rootDir = process.cwd()) {
+export function enforceAutopilotOrchestrationGate(state, result, rootDir = process.cwd(), options = {}) {
   if (!state || !result) throw new AutopilotOrchestrationGateError('Autopilot state and result are required');
   const protectedCompletion = result.status === 'completed' && protectedStages.has(state.currentStage);
   const orchestration = result.orchestration;
@@ -147,7 +151,7 @@ export function enforceAutopilotOrchestrationGate(state, result, rootDir = proce
     throw new AutopilotOrchestrationGateError('Explicit legacy assurance migration required before protected stage completion');
   }
   const authoritative = protectedCompletion
-    ? persistedDecision(state, { activeContractId, activeRunId, sourceFingerprint }, rootDir)
+    ? persistedDecision(state, { activeContractId, activeRunId, sourceFingerprint }, rootDir, options)
     : null;
 
   state.orchestration = {

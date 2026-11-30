@@ -573,11 +573,24 @@ function evaluationPath(rootDir, contractId, runId, revision) {
   return path.join(getRunDirectory(rootDir, contractId, runId), 'evaluations', String(revision).padStart(8, '0') + '.json');
 }
 
-export function persistRunEvaluation({ run, contract, verification = null, reviews = [], controlManifests = [], approvals = [], architectureDrift = null }, rootDir = process.cwd()) {
+export function persistRunEvaluation({
+  run,
+  contract,
+  verification = null,
+  reviews = [],
+  controlManifests = [],
+  approvals = [],
+  architectureDrift = null,
+  executionReceipts = [],
+}, rootDir = process.cwd()) {
+  if (!Array.isArray(executionReceipts)) {
+    throw new EvidenceValidationError('executionReceipts must be an array');
+  }
   const record = {
     schemaVersion: '1.0.0', contractId: run.contractId, runId: run.runId,
     stateRevision: run.stateRevision, contractFingerprint: contractEvaluationFingerprint(contract),
     verification, reviews, controlManifests, approvals, architectureDrift,
+    executionReceipts: structuredClone(executionReceipts),
   };
   return persistImmutableJson(evaluationPath(rootDir, run.contractId, run.runId, run.stateRevision), record);
 }
@@ -589,9 +602,11 @@ export function loadRunEvaluation(contractId, runId, revision, rootDir = process
   if (!record || record.schemaVersion !== '1.0.0' || record.contractId !== contractId ||
       record.runId !== runId || record.stateRevision !== revision ||
       !Array.isArray(record.reviews) || !Array.isArray(record.controlManifests) || !Array.isArray(record.approvals) ||
-      !Object.hasOwn(record, 'verification') || !Object.hasOwn(record, 'architectureDrift')) {
+      !Object.hasOwn(record, 'verification') || !Object.hasOwn(record, 'architectureDrift') ||
+      (Object.hasOwn(record, 'executionReceipts') && !Array.isArray(record.executionReceipts))) {
     throw new EvidenceValidationError('Persisted evaluation identity or input shape is invalid');
   }
+  if (!Object.hasOwn(record, 'executionReceipts')) record.executionReceipts = [];
   return record;
 }
 
