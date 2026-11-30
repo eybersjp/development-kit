@@ -1,0 +1,97 @@
+{
+  "schemaVersion": "1.0.0",
+  "increment": "EA-03",
+  "contractId": "INC-EA-03",
+  "reviewedCommit": "4a30551f7160bfaa5621c6074e39ffdb730cff96",
+  "baselineCommit": "65240a5bca4f933d19bd089cad2414ab92775706",
+  "reviewTimestamp": "2026-11-30T15:21:00+02:00",
+  "verdict": "ACCEPTED",
+  "releaseReady": false,
+  "evidenceOrigin": "Product Owner supplied independent Antigravity review artifacts",
+  "independence": {
+    "freshConversation": true,
+    "separateCheckout": true,
+    "detachedHead": true,
+    "sameHost": true,
+    "separateSubagents": false,
+    "cryptographicSignature": null,
+    "githubReviewSubmitted": false
+  },
+  "localEnvironment": {
+    "os": "Windows",
+    "nodeVersion": "v24.22.1",
+    "npmVersion": "11.19.1"
+  },
+  "criteria": [
+    {
+      "id": "EA03-AC01",
+      "statement": "Caller PASS or ACCEPTED fields without persisted matching evidence cannot advance VERIFY, REVIEW or COMPLETE.",
+      "status": "PASS"
+    },
+    {
+      "id": "EA03-AC02",
+      "statement": "Direct transition API and CLI enforce the same gate; rejected transitions do not persist advancement.",
+      "status": "PASS"
+    },
+    {
+      "id": "EA03-AC03",
+      "statement": "Recompute verification and acceptance against persisted contract, active run, criteria and required gates; missing, malformed, stale or mismatched records fail closed.",
+      "status": "PASS"
+    },
+    {
+      "id": "EA03-AC04",
+      "statement": "Legacy state cannot silently bypass assurance; explicit migration preserves history and requires re-verification before protected transitions.",
+      "status": "PASS"
+    },
+    {
+      "id": "EA03-AC05",
+      "statement": "Valid persisted evidence permits legitimate progression; configuration blockers and existing approval requirements remain enforced.",
+      "status": "PASS"
+    },
+    {
+      "id": "EA03-AC06",
+      "statement": "Adversarial tests demonstrate expected baseline failures before fixes; final candidate passes focused and full Ubuntu then Windows verification and independent review.",
+      "status": "PASS"
+    }
+  ],
+  "reportedExecution": {
+    "mandatoryCommandsPassed": 11,
+    "mandatoryCommandsFailed": 0,
+    "independentScenariosPassed": 30,
+    "independentScenariosFailed": 0,
+    "blockingFindings": 0
+  },
+  "githubCi": {
+    "runId": 46415389025,
+    "ubuntuJobId": 141836644224,
+    "windowsJobId": 141836969321,
+    "conclusion": "success",
+    "ordered": true,
+    "verifiedFromGitHub": true
+  },
+  "artifactSha256": {
+    "EA03-ACCEPTANCE-MATRIX.json": "b1942a650c89dc3da6a181f5ac1a34ad6d3a4b4f99a5364919f31f2f7c119972",
+    "EA03-FINDINGS.json": "09b6e7a4fe6eae36fc4875144e637dd39b10dc7d3e9294556d03da609e2854a3",
+    "EA03-INDEPENDENT-REVIEW.md": "f3b46995cbc31fab8a8357dd8a9df2e110ddb0890e54a09663bde915730f7a3f",
+    "EA03-REVIEW-ATTESTATION.json": "1d2b1d10e78c1a8474c72ac613c60b775cfe466ddda5ac97ee60dbd8d0a0b263",
+    "EA03-TEST-RESULTS.json": "12ae80bb2bd2c3fb4ccc1c0c273fe650376705d0ad3d16dd20a05adafbed9dab",
+    "ea03-independent-adversarial.test.mjs": "c4ecf92dddf67995d7197e9c642fdc41055b69a0279a5db4fec27aba72a54741"
+  },
+  "limitations": [
+    "Local test execution results are reviewer-reported, not independently rerun by the implementing assistant.",
+    "No cryptographic attestation or independently authenticated account signature. Hashes identify received files only.",
+    "Original artifacts contain local paths and private session metadata; retain originals with Product Owner rather than republish to public repository.",
+    "Acceptance is scoped to EA-03 on exact reviewed candidate. EA-04/EA-06 trust-boundary work remains mandatory."
+  ],
+  "outstandingIncrements": [
+    "EA-04",
+    "EA-05",
+    "EA-06",
+    "EA-07",
+    "EA-08",
+    "EA-09",
+    "EA-10",
+    "EA-11",
+    "EA-12"
+  ]
+}

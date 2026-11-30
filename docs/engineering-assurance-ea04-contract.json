@@ -1,0 +1,87 @@
+{
+  "projectId": "DKF",
+  "contractId": "INC-EA-04",
+  "task": {
+    "id": "EA-04",
+    "status": "approved",
+    "objective": "Authenticate execution evidence and bind it to exact contract, run, requirement, command and tested Git tree; reject fabricated, failed, stale and replayed results.",
+    "scope": {
+      "in": [
+        "Execution broker and verification evidence integration",
+        "Independently authenticated execution receipts, authority policy and tested-tree binding",
+        "Fail-closed verification and replay controls",
+        "Adversarial and positive tests"
+      ],
+      "out": [
+        "EA-05 stack-aware Definition of Done",
+        "EA-06 repository policy hardening",
+        "EA-08 release gate and EA-09 certificate",
+        "Publishing or merging"
+      ]
+    },
+    "risk": {
+      "level": 4,
+      "reasons": [
+        "Evidence trust boundary",
+        "False completion and replay prevention"
+      ]
+    },
+    "acceptanceCriteria": [
+      {
+        "id": "EA04-AC01",
+        "statement": "Agent-authored status, evidence type, trust flag, hash or role label cannot establish authenticated execution.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA04-AC02",
+        "statement": "Trusted execution authority produces verifiable receipts binding contract, active run, criterion, approved command, execution identity, exact tested commit and tree, environment, exit code, output hashes and execution time.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA04-AC03",
+        "statement": "Verification rejects missing, malformed, tampered, failed, stale, wrong-tree, wrong-run and replayed receipts, and rejects untrusted authorities.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA04-AC04",
+        "statement": "Persisted acceptance recomputation enforces the authenticated execution policy and required evidence classes, with no silent downgrade for assurance-enabled workflows.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA04-AC05",
+        "statement": "Legitimate independently authenticated execution permits progression while preserving existing safety, configuration and approval gates.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA04-AC06",
+        "statement": "Adversarial and positive regression tests, actual authority integration and exact-candidate ordered Ubuntu and Windows CI pass; independent review records outstanding limitations.",
+        "verificationType": [
+          "test"
+        ]
+      }
+    ],
+    "executionSafety": {
+      "resourceScope": "project-only",
+      "destructiveOperations": "forbidden",
+      "remoteMutation": "explicit-contract"
+    }
+  },
+  "authoritativeSources": [
+    {
+      "path": "docs/engineering-assurance-v013.md",
+      "kind": "specification",
+      "authority": "required",
+      "sections": []
+    }
+  ]
+}
