@@ -31,3 +31,5 @@ Existing orchestration-core and orchestration-run-resume suites contain new adve
 
 ## EA-03 bounded implementation contract
 Owner-approved scope is captured in `docs/engineering-assurance-ea03-contract.json` as input to the existing Development Contract constructor. Runtime contract generation/validation and red tests remain pending; this file is not itself an acceptance record. Documentation baseline CI run 46378158422 passed Ubuntu and Windows on 8ecb7139daa7099c82ba75aff9c8df62a3a48b05. EA-04 provenance remains mandatory; local persistence alone is not independent execution authentication.
+
+EA-03 contract constructor test passed on Ubuntu and Windows in run 46384764781 at e59547f2658a40a2db19d19fcb097e06b498fc0f (actual logs confirm named test). Step 2 verified. Step 3 adds six adversarial tests for fabricated protected-stage completion and direct transition bypass; expected red results must be observed before implementation. No production change in this increment.
