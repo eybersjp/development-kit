@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, createPublicKey } from 'node:crypto';
 import { ExecutionReceiptError, digestExecutionOutput, executionReceiptSigningBytes, verifyExecutionReceipt } from './execution-receipt.mjs';
+import { githubAttestationPolicyFingerprint, verifyGitHubAttestedExecutionReceipt } from './github-attestation-authority.mjs';
 
 // The authority service must supply a dedicated, durable directory outside the
 // implementation agent's write permissions. A workspace-local ledger cannot
@@ -17,7 +18,16 @@ function fail(message) { throw new ExecutionReceiptError(message); }
 function validTime(now) {
   if (!Number.isSafeInteger(now) || now < 0 || now > 8640000000000000 - maxLifetimeMs) fail('Invalid authority clock');
 }
+function authorityKind(authority) {
+  const kind = authority?.kind ?? 'ed25519';
+  if (!['ed25519', 'github-attestation'].includes(kind)) fail('Unsupported execution authority kind');
+  return kind;
+}
 function keyFingerprint(authority) {
+  if (authorityKind(authority) === 'github-attestation') {
+    if (authority?.id !== authority.policy?.authorityId) fail('Trusted authority is required');
+    return githubAttestationPolicyFingerprint(authority.policy);
+  }
   if (!authority || typeof authority.id !== 'string' || !authority.publicKey) fail('Trusted authority is required');
   let key;
   try { key = createPublicKey(authority.publicKey); } catch { fail('Invalid trusted authority key'); }
@@ -88,7 +98,9 @@ export class ExecutionChallengeLedger {
     validTime(now);
     if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > maxLifetimeMs) fail('Invalid execution challenge lifetime');
     if (!bindings || !bindingFields.every(key => Object.hasOwn(bindings, key))) fail('Complete trusted execution bindings required');
+    const kind = authorityKind(authority);
     const fingerprint = keyFingerprint(authority);
+    if (kind === 'github-attestation' && bindings.repository !== authority.policy.repository) fail('Execution authority repository mismatch');
     const challenge = randomBytes(32).toString('hex');
     const expected = {
       ...Object.fromEntries(bindingFields.map(key => [key, bindings[key]])),
@@ -101,22 +113,40 @@ export class ExecutionChallengeLedger {
       startedAt: date, completedAt: date, exitCode: 0,
       stdoutSha256: digestExecutionOutput(''), stderrSha256: digestExecutionOutput(''),
     });
-    const record = { schemaVersion: '1.0.0', expected, authorityKeyFingerprint: fingerprint, expiresAt: now + ttlMs };
+    const record = { schemaVersion: '1.0.0', expected, authorityKind: kind, authorityKeyFingerprint: fingerprint, expiresAt: now + ttlMs };
     reserve(path.join(this.#issued, challenge + '.json'), record, 'Execution challenge collision');
     return structuredClone(record);
   }
 
-  consume({ receipt, authority, stdout, stderr, now = Date.now() } = {}) {
+  #readIssued(nonce, authority, kind, now) {
     validTime(now);
-    const nonce = receipt?.payload?.challenge;
     validateNonce(nonce);
     const issued = readRecord(path.join(this.#issued, nonce + '.json'), 'issued execution challenge');
     if (issued?.schemaVersion !== '1.0.0' || issued.expected?.challenge !== nonce ||
         !Number.isSafeInteger(issued.expiresAt) ||
         issued.expiresAt !== issued.expected.notBefore + issued.expected.maxAgeMs ||
         now >= issued.expiresAt) fail('Invalid or expired execution challenge');
+    if ((issued.authorityKind ?? 'ed25519') !== kind || authorityKind(authority) !== kind) fail('Execution authority kind differs from issued challenge');
     if (issued.authorityKeyFingerprint !== keyFingerprint(authority)) fail('Execution authority key differs from issued challenge');
+    return issued;
+  }
+
+  consume({ receipt, authority, stdout, stderr, now = Date.now() } = {}) {
+    const nonce = receipt?.payload?.challenge;
+    const issued = this.#readIssued(nonce, authority, 'ed25519', now);
     const result = verifyExecutionReceipt({ receipt, expected: issued.expected, authority, stdout, stderr, now });
+    return this.#reserveVerified(nonce, result, now);
+  }
+
+  consumeAttested({ payload, authority, ghPath, token, stdout, stderr, now = Date.now() } = {}) {
+    const nonce = payload?.challenge;
+    const issued = this.#readIssued(nonce, authority, 'github-attestation', now);
+    const result = verifyGitHubAttestedExecutionReceipt({ payload, expected: issued.expected, policy: authority.policy,
+      authorityDirectory: this.#root, ghPath, token, stdout, stderr, now });
+    return this.#reserveVerified(nonce, result, now);
+  }
+
+  #reserveVerified(nonce, result, now) {
     // One authority execution identifier may be consumed only once, even if
     // the signer issues a second receipt under a different challenge.
     const executionKey = digestExecutionOutput(JSON.stringify([result.authorityId, result.executionId])).slice(7);

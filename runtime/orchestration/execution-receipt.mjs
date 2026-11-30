@@ -78,15 +78,8 @@ export function verifyExecutionReceipt({ receipt, expected, authority, stdout, s
       typeof authority.id !== 'string' || authority.id !== expected.authorityId || !authority.publicKey) {
     fail('Trusted authority and expected execution bindings are required');
   }
-  if (!Number.isSafeInteger(now) || !Number.isSafeInteger(expected.notBefore) ||
-      !Number.isSafeInteger(expected.maxAgeMs) || expected.maxAgeMs <= 0 || expected.maxAgeMs > 86400000 ||
-      expected.notBefore > now) fail('Invalid trusted execution time policy');
   const { payload, signature } = receipt;
-  const { start, end } = validatePayload(payload);
-  for (const key of bindingFields) if (payload[key] !== expected[key]) fail('Execution receipt binding mismatch: ' + key);
-  if (start < expected.notBefore || end > now || now - end > expected.maxAgeMs) fail('Stale or future execution receipt');
-  if (payload.exitCode !== 0) fail('Execution did not succeed');
-  if (payload.stdoutSha256 !== digestExecutionOutput(stdout) || payload.stderrSha256 !== digestExecutionOutput(stderr)) fail('Execution output digest mismatch');
+  const bound = validateExecutionReceiptBindings({ payload, expected, stdout, stderr, now });
   if (typeof signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) fail('Invalid receipt signature encoding');
   const sig = Buffer.from(signature, 'base64');
   if (sig.length !== 64 || sig.toString('base64') !== signature) fail('Invalid receipt signature encoding');
@@ -97,6 +90,22 @@ export function verifyExecutionReceipt({ receipt, expected, authority, stdout, s
   // This verifies the signature and bindings only. The integration must ensure
   // that the expected challenge was issued once by trusted policy, and consumed
   // for exactly this execution; durable replay protection is not provided here.
-  return Object.freeze({ verified: true, authorityId: payload.authorityId, executionId: payload.executionId,
+  return Object.freeze({ verified: true, ...bound });
+}
+
+// Validate content bindings without asserting signature authenticity. This is
+// also used by external attestation providers, which must verify their own
+// cryptographic proof before returning a verified result.
+export function validateExecutionReceiptBindings({ payload, expected, stdout, stderr, now = Date.now() } = {}) {
+  if (!object(expected) || !bindingFields.every(key => Object.hasOwn(expected, key))) fail('Trusted execution bindings are required');
+  if (!Number.isSafeInteger(now) || !Number.isSafeInteger(expected.notBefore) ||
+      !Number.isSafeInteger(expected.maxAgeMs) || expected.maxAgeMs <= 0 || expected.maxAgeMs > 86400000 ||
+      expected.notBefore > now) fail('Invalid trusted execution time policy');
+  const { start, end } = validatePayload(payload);
+  for (const key of bindingFields) if (payload[key] !== expected[key]) fail('Execution receipt binding mismatch: ' + key);
+  if (start < expected.notBefore || end > now || now - end > expected.maxAgeMs) fail('Stale or future execution receipt');
+  if (payload.exitCode !== 0) fail('Execution did not succeed');
+  if (payload.stdoutSha256 !== digestExecutionOutput(stdout) || payload.stderrSha256 !== digestExecutionOutput(stderr)) fail('Execution output digest mismatch');
+  return Object.freeze({ authorityId: payload.authorityId, executionId: payload.executionId,
     receiptSha256: digestExecutionOutput(executionReceiptSigningBytes(payload)) });
 }
