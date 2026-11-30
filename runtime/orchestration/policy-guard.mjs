@@ -1,0 +1,112 @@
+export class PolicyGuardError extends Error {
+  constructor(message, details = null) {
+    super(message);
+    this.name = 'PolicyGuardError';
+    this.details = details;
+  }
+}
+
+const PROTECTED_PATTERNS = Object.freeze([
+  { surface: 'ci-workflow', pattern: /^\.github\/workflows\/.+\.ya?ml$/i },
+  { surface: 'test-suite', pattern: /(?:^|\/)(?:tests?|__tests__|scripts)\/.*\.test\.[cm]?[jt]sx?$/i },
+  { surface: 'policy-manifest', pattern: /^(?:AGENTS\.md|package\.json|docs\/engineering-assurance-.*\.json)$/i },
+]);
+
+const WEAKENING_SIGNATURES = Object.freeze({
+  'ci-workflow': [
+    { code: 'CI_CONTINUE_ON_ERROR_ADDED', pattern: /^\+.*\bcontinue-on-error\s*:\s*true\b/im },
+    { code: 'CI_IF_FALSE_ADDED', pattern: /^\+.*\bif\s*:\s*false\b/im },
+    { code: 'CI_NEEDS_REMOVED', pattern: /^-\s*needs\s*:/im },
+  ],
+  'test-suite': [
+    { code: 'TEST_SKIP_INTRODUCED', pattern: /^\+.*\b(?:test\.skip|it\.skip|describe\.skip|xit|xdescribe|skip:\s*true)\b/m },
+    { code: 'TEST_TODO_INTRODUCED', pattern: /^\+.*\b(?:test\.todo|it\.todo|todo:\s*true)\b/m },
+  ],
+  'policy-manifest': [
+    { code: 'RELEASE_VALIDATE_SCRIPT_REMOVED', pattern: /^-\s*"release:validate"\s*:/m },
+  ],
+});
+
+function normalizePath(p) {
+  return String(p ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function classifyProtectedSurface(filePath) {
+  const normalized = normalizePath(filePath);
+  for (const entry of PROTECTED_PATTERNS) {
+    if (entry.pattern.test(normalized)) return entry.surface;
+  }
+  return null;
+}
+
+function hasValidPolicyApproval({ surface, filePath, approvals = [], actorId = null, contract = null }) {
+  const normalized = normalizePath(filePath);
+  return approvals.some((app) => {
+    if (!app || typeof app !== 'object' || app.approved !== true) return false;
+    if (typeof app.id !== 'string' || !app.id.trim()) return false;
+    if (typeof app.approverId !== 'string' || !app.approverId.trim()) return false;
+    if (actorId && app.approverId.trim() === actorId) return false;
+    if (contract) {
+      if (app.contractId !== contract.contractId || app.sourceFingerprint !== contract.sourceFingerprint) return false;
+    }
+    const scopes = Array.isArray(app.surfaces) ? app.surfaces : [];
+    const files = Array.isArray(app.files) ? app.files.map(normalizePath) : [];
+    return scopes.includes(surface) || files.includes(normalized);
+  });
+}
+
+export function evaluatePolicyWeakening({
+  changedFiles = [],
+  deletedFiles = [],
+  fileDiffs = {},
+  approvals = [],
+  actorId = null,
+  contract = null,
+} = {}) {
+  if (!Array.isArray(changedFiles) || !Array.isArray(deletedFiles) || !Array.isArray(approvals)) {
+    throw new PolicyGuardError('changedFiles, deletedFiles, and approvals must be arrays');
+  }
+
+  const blockers = [];
+  const protectedChanges = [];
+
+  for (const rawFile of deletedFiles) {
+    const file = normalizePath(rawFile);
+    const surface = classifyProtectedSurface(file);
+    if (!surface) continue;
+    protectedChanges.push({ file, surface, kind: 'deleted' });
+    if (!hasValidPolicyApproval({ surface, filePath: file, approvals, actorId, contract })) {
+      blockers.push({ code: 'UNAUTHORIZED_PROTECTED_DELETION', surface, file });
+    }
+  }
+
+  for (const rawFile of changedFiles) {
+    const file = normalizePath(rawFile);
+    const surface = classifyProtectedSurface(file);
+    if (!surface) continue;
+    protectedChanges.push({ file, surface, kind: 'modified' });
+
+    const diff = typeof fileDiffs[rawFile] === 'string'
+      ? fileDiffs[rawFile]
+      : typeof fileDiffs[file] === 'string'
+        ? fileDiffs[file]
+        : '';
+
+    const approved = hasValidPolicyApproval({ surface, filePath: file, approvals, actorId, contract });
+    const signatures = WEAKENING_SIGNATURES[surface] ?? [];
+    for (const sig of signatures) {
+      if (diff && sig.pattern.test(diff) && !approved) {
+        blockers.push({ code: sig.code, surface, file });
+      }
+    }
+    if (surface === 'ci-workflow' && !approved) {
+      blockers.push({ code: 'UNAUTHORIZED_CI_WORKFLOW_CHANGE', surface, file });
+    }
+  }
+
+  return Object.freeze({
+    allowed: blockers.length === 0,
+    protectedChanges: Object.freeze(protectedChanges),
+    blockers: Object.freeze(blockers),
+  });
+}
