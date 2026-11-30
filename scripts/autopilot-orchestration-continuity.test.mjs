@@ -90,7 +90,7 @@ test('EA-03 configuration blockers are rejected before missing-evidence diagnost
   assert.deepEqual(state, before);
 });
 
-function migrationFixture(t) {
+function migrationFixture(t, taskOverrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dk-ea03-migrate-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const legacy = createInitialState({}, root);
@@ -104,7 +104,7 @@ function migrationFixture(t) {
     rootDir: root, projectId: legacy.projectId, runId: 'run-migration',
     task: { id: 'TASK-MIGRATION', status: 'approved', objective: 'Reverify legacy work', risk: { level: 0 },
       acceptanceCriteria: [{ id: 'AC-MIGRATION', statement: 'Required behavior passes tests', verificationType: ['test'] }],
-      requiredVerification: ['tests'] },
+      requiredVerification: ['tests'], ...taskOverrides },
     authoritativeSources: [{ path: 'spec.md', kind: 'specification', authority: 'required' }],
     capabilities: { fileRead: true, fileWrite: true, shell: true, git: true, freshContext: true },
   });
@@ -165,4 +165,46 @@ test('EA-03 migration CLI rejects stale revisions and unresolved approvals witho
   assert.equal(getCurrentState(root).stateRevision, 2);
   assert.equal(invoke(input).status, 1);
   assert.equal(getCurrentState(root).stateRevision, 2);
+});
+
+test('EA-03 review: VERIFY rejects missing mandatory verification class even when criterion verdict is PASS', t => {
+  const { root, legacy, input, binding, verify } = migrationFixture(t, { requiredVerification: ['tests', 'browser'] });
+  const migrated = migrateAssuranceState(legacy, input, root);
+  const evaluated = verify();
+  assert.equal(evaluated.acceptance.verificationVerdict, 'PASS');
+  assert.equal(evaluated.acceptance.state, 'PENDING');
+  assert.ok(evaluated.acceptance.pending.some(item => item.code === 'MISSING_REQUIRED_VERIFICATION' && item.verification === 'browser'));
+  const before = structuredClone(migrated);
+  assert.throws(() => enforceAutopilotOrchestrationGate(migrated, { status: 'completed', orchestration: binding }, root),
+    /outstanding required verification/);
+  assert.deepEqual(migrated, before);
+});
+
+test('EA-03 review: required configuration missing from registry cannot permit protected completion', t => {
+  const { root, legacy, input, binding, verify } = migrationFixture(t, {
+    configurationDependencies: [{ id: 'CFG-REQUIRED', name: 'REQUIRED_ENDPOINT', kind: 'public_config', required: true, requiredBy: 'runtime-verification' }],
+  });
+  const migrated = migrateAssuranceState(legacy, input, root);
+  verify();
+  const before = structuredClone(migrated);
+  assert.throws(() => enforceAutopilotOrchestrationGate(migrated, { status: 'completed', orchestration: binding }, root),
+    /Missing or mismatched required configuration dependency: CFG-REQUIRED/);
+  assert.deepEqual(migrated, before);
+});
+
+test('EA-03 review: CLI rejects fabricated completion without changing persisted workflow revision', t => {
+  const { root, legacy, input, binding } = migrationFixture(t);
+  saveStateRevision(legacy, root);
+  const migrated = migrateAssuranceState(legacy, input, root);
+  migrated.workflowStatus = 'executing';
+  migrated.activeAction = calculateNextAction(migrated);
+  saveStateRevision(migrated, root, { expectedState: legacy });
+  const before = getCurrentState(root);
+  const script = fileURLToPath(new URL('./autopilot.mjs', import.meta.url));
+  const result = { workflowId: migrated.workflowId, stateRevision: migrated.stateRevision,
+    actionId: migrated.activeAction.actionId, status: 'completed',
+    orchestration: { ...binding, verificationVerdict: 'PASS', acceptanceState: 'ACCEPTED' } };
+  const response = spawnSync(process.execPath, [script, '--record-result', '--input-json=' + JSON.stringify(result)], { cwd: root, encoding: 'utf8' });
+  assert.equal(response.status, 1, response.stdout + response.stderr);
+  assert.deepEqual(getCurrentState(root), before);
 });

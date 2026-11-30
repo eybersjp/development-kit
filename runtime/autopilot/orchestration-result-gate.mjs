@@ -44,6 +44,16 @@ function persistedDecision(state, binding, rootDir) {
   if (!Array.isArray(registry.requirements)) {
     throw new AutopilotOrchestrationGateError('Persisted configuration registry is invalid');
   }
+  for (const dependency of contract.configurationDependencies ?? []) {
+    if (dependency.required === false) continue;
+    const registered = registry.requirements.filter(item => item?.id === dependency.id);
+    if (registered.length !== 1 || registered[0].name !== dependency.name ||
+        (dependency.kind && registered[0].kind !== dependency.kind) ||
+        (dependency.requiredBy && registered[0].requiredBy !== dependency.requiredBy) ||
+        registered[0].required === false) {
+      throw new AutopilotOrchestrationGateError('Missing or mismatched required configuration dependency: ' + dependency.id);
+    }
+  }
   const configurationReadiness = evaluateConfigurationReadiness({
     rootDir, requirements: registry.requirements,
     activeContractId, activeRunId,
@@ -66,6 +76,12 @@ function persistedDecision(state, binding, rootDir) {
     if (!(run.requiredGates[key] ?? []).every(item => decision.requiredGates[key]?.includes(item))) {
       throw new AutopilotOrchestrationGateError('Persisted run requires additional gates not covered by acceptance');
     }
+  }
+  // Review and human approval may follow VERIFY; missing verification evidence may not.
+  if (state.currentStage === 'VERIFY' && decision.pending.some(item =>
+      ['MISSING_VERIFICATION', 'VERIFICATION_INCOMPLETE', 'REQUIRED_EXTENSION_UNVERIFIED',
+        'MISSING_REQUIRED_VERIFICATION', 'CONFIGURATION_VERIFICATION_DEFERRED'].includes(item.code))) {
+    throw new AutopilotOrchestrationGateError('VERIFY stage cannot complete with outstanding required verification');
   }
   if (state.currentStage !== 'VERIFY' && decision.state !== 'ACCEPTED') {
     throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete without recomputed acceptance');
