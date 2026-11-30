@@ -199,6 +199,7 @@
 * [ui-preview](03-reference/scripts/ui-preview.md)
 * [token-audit](03-reference/scripts/token-audit.md)
 * [validate-skills](03-reference/scripts/validate-skills.md)
+* [verify-release-authorization](03-reference/scripts/verify-release-authorization.md)
 * [validate-docs](03-reference/scripts/validate-docs.md)
 * [validate-evals](03-reference/scripts/validate-evals.md)
 * [Package & Manifest Configuration](03-reference/configuration/manifests-and-configs.md)
