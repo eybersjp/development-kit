@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { evaluateReleaseGate } from '../runtime/orchestration/release-gate.mjs';
+
+export function measureGitCandidate(cwd = process.cwd()) {
+  const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' });
+  const tree = spawnSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd, encoding: 'utf8' });
+  if (commit.status !== 0 || tree.status !== 0) {
+    throw new Error('Unable to measure authoritative Git HEAD commit and tree');
+  }
+  return {
+    commitSha: commit.stdout.trim(),
+    treeSha: tree.stdout.trim(),
+  };
+}
+
+export function verifyReleaseAuthorizationFile({ evidencePath, cwd = process.cwd(), expectedCommitSha = null, expectedTreeSha = null } = {}) {
+  if (typeof evidencePath !== 'string' || !evidencePath.trim()) {
+    throw new Error('Release authorization evidence path is required');
+  }
+  const abs = path.resolve(cwd, evidencePath);
+  if (!fs.existsSync(abs)) {
+    throw new Error(`Release authorization evidence file not found: ${abs}`);
+  }
+  const raw = JSON.parse(fs.readFileSync(abs, 'utf8'));
+  const measured = (expectedCommitSha && expectedTreeSha)
+    ? { commitSha: expectedCommitSha, treeSha: expectedTreeSha }
+    : measureGitCandidate(cwd);
+
+  // Never trust a caller-authored verdict/authorized flag; always recompute.
+  const gate = evaluateReleaseGate({
+    candidateCommitSha: measured.commitSha,
+    candidateTreeSha: measured.treeSha,
+    acceptanceState: raw.acceptanceState,
+    ciMatrix: raw.ciMatrix,
+    stagingSmoke: raw.stagingSmoke,
+    productionConfig: raw.productionConfig,
+    rollbackPlan: raw.rollbackPlan,
+    ownerApproval: raw.ownerApproval,
+  });
+
+  if (gate.verdict !== 'AUTHORIZED') {
+    const codes = gate.blockers.map((b) => b.code).join(', ');
+    throw new Error(`Release authorization BLOCKED: ${codes}`);
+  }
+  return gate;
+}
+
+if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('verify-release-authorization.mjs')) {
+  const idx = process.argv.indexOf('--evidence');
+  const evidencePath = idx >= 0 ? process.argv[idx + 1] : process.env.DKF_RELEASE_EVIDENCE_PATH;
+  try {
+    const gate = verifyReleaseAuthorizationFile({ evidencePath });
+    process.stdout.write(JSON.stringify(gate, null, 2) + '\n');
+  } catch (err) {
+    process.stderr.write(`Release authorization failed: ${err.message}\n`);
+    process.exit(1);
+  }
+}

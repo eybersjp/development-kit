@@ -86,7 +86,7 @@
     "assurance:ea05:test": "node --test scripts/definition-of-done.test.mjs",
     "assurance:ea06:test": "node --test scripts/policy-guard.test.mjs",
     "assurance:ea07:test": "node --test scripts/ci-verification-matrix.test.mjs",
-    "assurance:ea08:test": "node --test scripts/release-gate.test.mjs",
+    "assurance:ea08:test": "node --test scripts/release-gate.test.mjs scripts/verify-release-authorization.test.mjs",
     "assurance:ea09:test": "node --test scripts/evidence-certificate.test.mjs",
     "assurance:ea10:test": "node --test scripts/control-center-assurance.test.mjs",
     "assurance:ea11:test": "node --test scripts/antigravity-assurance-enforcement.test.mjs",
