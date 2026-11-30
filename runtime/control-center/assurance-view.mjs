@@ -1,6 +1,9 @@
-import { verifyEvidenceCertificate } from '../orchestration/evidence-certificate.mjs';
+import {
+  verifyEvidenceCertificate,
+  verifyAuthenticatedEvidenceCertificate,
+} from '../orchestration/evidence-certificate.mjs';
 
-export function buildCrossRepositoryAssuranceView({ repositories = [] } = {}) {
+export function buildCrossRepositoryAssuranceView({ repositories = [], requireAuthenticatedCertificate = false } = {}) {
   if (!Array.isArray(repositories)) {
     throw new Error('repositories must be an array');
   }
@@ -16,32 +19,44 @@ export function buildCrossRepositoryAssuranceView({ repositories = [] } = {}) {
     let verdict = 'BLOCKED';
     let certificateSha256 = null;
 
-    if (!repo?.certificate) {
+    if (!repo?.certificate && !repo?.signedCertificate) {
       blockers.push({ code: 'MISSING_EVIDENCE_CERTIFICATE', repository: repoId });
     } else {
       try {
-        const res = verifyEvidenceCertificate(repo.certificate, {
-          expectedCommitSha: repo.expectedCommitSha ?? null,
-          expectedTreeSha: repo.expectedTreeSha ?? null,
-        });
+        const activeCert = repo.signedCertificate?.certificate ?? repo.certificate;
+        let res;
+        if (requireAuthenticatedCertificate || repo.signedCertificate) {
+          const auth = verifyAuthenticatedEvidenceCertificate({
+            signedCertificate: repo.signedCertificate,
+            authority: repo.authority,
+            expectedCommitSha: repo.expectedCommitSha ?? null,
+            expectedTreeSha: repo.expectedTreeSha ?? null,
+          });
+          res = { valid: auth.authenticated, certificateSha256: auth.certificateSha256 };
+        } else {
+          res = verifyEvidenceCertificate(activeCert, {
+            expectedCommitSha: repo.expectedCommitSha ?? null,
+            expectedTreeSha: repo.expectedTreeSha ?? null,
+          });
+        }
         verified = res.valid;
         certificateSha256 = res.certificateSha256;
-        if (repo.certificate.repository !== repoId) {
-          blockers.push({ code: 'CERTIFICATE_REPOSITORY_MISMATCH', repository: repoId, certificateRepository: repo.certificate.repository });
+        if (activeCert.repository !== repoId) {
+          blockers.push({ code: 'CERTIFICATE_REPOSITORY_MISMATCH', repository: repoId, certificateRepository: activeCert.repository });
         }
-        for (const b of repo.certificate.blockers ?? []) {
+        for (const b of activeCert.blockers ?? []) {
           blockers.push({ ...b, repository: repoId });
         }
-        if (repo.certificate.acceptanceState !== 'ACCEPTED') {
+        if (activeCert.acceptanceState !== 'ACCEPTED') {
           blockers.push({ code: 'ACCEPTANCE_NOT_ACCEPTED', repository: repoId });
         }
-        if (!repo.certificate.ciPassed) {
+        if (!activeCert.ciPassed) {
           blockers.push({ code: 'ORDERED_CI_NOT_PASSED', repository: repoId });
         }
-        if (repo.certificate.releaseVerdict !== 'AUTHORIZED' && blockers.length === 0) {
+        if (activeCert.releaseVerdict !== 'AUTHORIZED' && blockers.length === 0) {
           blockers.push({ code: 'RELEASE_GATE_NOT_AUTHORIZED', repository: repoId });
         }
-        verdict = blockers.length === 0 && repo.certificate.releaseVerdict === 'AUTHORIZED'
+        verdict = blockers.length === 0 && activeCert.releaseVerdict === 'AUTHORIZED'
           ? 'AUTHORIZED'
           : 'BLOCKED';
       } catch (err) {

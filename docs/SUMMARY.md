@@ -322,6 +322,7 @@
 * [Deprecation Policy](08-maintenance-release/deprecation-policy.md)
 * [Compatibility Matrix](08-maintenance-release/compatibility-matrix.md)
 * [Rollback & Recovery](08-maintenance-release/rollback-and-recovery.md)
+* [Independent Authority Deployment](08-maintenance-release/independent-authority-deployment-windows.md)
 * [Release Manager Runbook](08-maintenance-release/release-manager-runbook.md)
 * [Release Notes (v0.6.1)](08-maintenance-release/release-notes-v0.6.1.md)
 * [Release Notes (v0.7.0)](08-maintenance-release/release-notes-v0.7.0.md)

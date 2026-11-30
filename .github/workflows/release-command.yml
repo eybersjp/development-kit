@@ -68,6 +68,9 @@ jobs:
       - name: Run complete release validation
         run: npm run release:validate
 
+      - name: Verify exact-commit authenticated release authorization
+        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}"
+
       - name: Create and push annotated release tag
         if: steps.release.outputs.tag_exists != 'true'
         env:

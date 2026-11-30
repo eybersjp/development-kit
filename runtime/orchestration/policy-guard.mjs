@@ -139,13 +139,22 @@ export function evaluateGitPolicyWeakening({
     if (!line.trim()) continue;
     const parts = line.split('\t');
     const code = parts[0];
-    const filePath = parts[parts.length - 1];
     if (code === 'D') {
-      deletedFiles.push(filePath);
+      deletedFiles.push(parts[1]);
+    } else if (code.startsWith('R') && parts.length >= 3) {
+      // Rename: treat old path as deleted and new path as modified so protected
+      // files cannot be moved out of protected paths without approval.
+      deletedFiles.push(parts[1]);
+      changedFiles.push(parts[2]);
+      const diff = spawnSync('git', ['diff', '-U0', baseRef, headRef, '--', parts[1], parts[2]], { cwd, encoding: 'utf8' });
+      if (diff.status !== 0) throw new PolicyGuardError(`Failed to compute authoritative Git diff for renamed file ${parts[1]} -> ${parts[2]}`);
+      fileDiffs[parts[2]] = diff.stdout;
     } else {
+      const filePath = parts[parts.length - 1];
       changedFiles.push(filePath);
       const diff = spawnSync('git', ['diff', '-U0', baseRef, headRef, '--', filePath], { cwd, encoding: 'utf8' });
-      if (diff.status === 0) fileDiffs[filePath] = diff.stdout;
+      if (diff.status !== 0) throw new PolicyGuardError(`Failed to compute authoritative Git diff for ${filePath}`);
+      fileDiffs[filePath] = diff.stdout;
     }
   }
   return evaluatePolicyWeakening({ changedFiles, deletedFiles, fileDiffs, approvals, actorId, contract });

@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { evaluateReleaseGate } from '../runtime/orchestration/release-gate.mjs';
+import { evaluateOrderedCiMatrix } from '../runtime/orchestration/ci-verification-matrix.mjs';
+import { verifyAuthenticatedEvidenceCertificate } from '../runtime/orchestration/evidence-certificate.mjs';
 
 export function measureGitCandidate(cwd = process.cwd()) {
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' });
@@ -16,7 +18,14 @@ export function measureGitCandidate(cwd = process.cwd()) {
   };
 }
 
-export function verifyReleaseAuthorizationFile({ evidencePath, cwd = process.cwd(), expectedCommitSha = null, expectedTreeSha = null } = {}) {
+export function verifyReleaseAuthorizationFile({
+  evidencePath,
+  cwd = process.cwd(),
+  expectedCommitSha = null,
+  expectedTreeSha = null,
+  authority = null,
+  requireSignature = false,
+} = {}) {
   if (typeof evidencePath !== 'string' || !evidencePath.trim()) {
     throw new Error('Release authorization evidence path is required');
   }
@@ -29,12 +38,29 @@ export function verifyReleaseAuthorizationFile({ evidencePath, cwd = process.cwd
     ? { commitSha: expectedCommitSha, treeSha: expectedTreeSha }
     : measureGitCandidate(cwd);
 
+  if (requireSignature || raw.signedCertificate) {
+    verifyAuthenticatedEvidenceCertificate({
+      signedCertificate: raw.signedCertificate,
+      authority,
+      expectedCommitSha: measured.commitSha,
+      expectedTreeSha: measured.treeSha,
+    });
+  }
+
+  const ciMatrix = raw.ciMatrixInput
+    ? evaluateOrderedCiMatrix({
+        ...raw.ciMatrixInput,
+        expectedCommitSha: measured.commitSha,
+        expectedTreeSha: measured.treeSha,
+      })
+    : raw.ciMatrix;
+
   // Never trust a caller-authored verdict/authorized flag; always recompute.
   const gate = evaluateReleaseGate({
     candidateCommitSha: measured.commitSha,
     candidateTreeSha: measured.treeSha,
     acceptanceState: raw.acceptanceState,
-    ciMatrix: raw.ciMatrix,
+    ciMatrix,
     stagingSmoke: raw.stagingSmoke,
     productionConfig: raw.productionConfig,
     rollbackPlan: raw.rollbackPlan,
