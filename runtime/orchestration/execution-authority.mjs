@@ -150,6 +150,22 @@ function resolveTrustedAuthority(trustPolicy, authorityId, repository) {
   return authority;
 }
 
+function serializeOutput(value) {
+  if (typeof value === 'string') return value;
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+    return { encoding: 'base64', data: Buffer.from(value).toString('base64') };
+  }
+  fail('Execution output must be a string, Buffer, or Uint8Array');
+}
+
+function deserializeOutput(value) {
+  if (typeof value === 'string') return value;
+  if (isPlainObject(value) && value.encoding === 'base64' && typeof value.data === 'string') {
+    return Buffer.from(value.data, 'base64');
+  }
+  fail('Serialized execution output is invalid');
+}
+
 // Mediates an independent execution request through an external authority
 // transport, issuing a single-use challenge and consuming the verified receipt.
 export async function executeAuthenticatedVerification({
@@ -157,6 +173,7 @@ export async function executeAuthenticatedVerification({
   trustPolicy,
   transport,
   now = Date.now(),
+  consumeNow = null,
 } = {}) {
   if (!isPlainObject(request) || request.schemaVersion !== '1.0.0' || request.kind !== 'independent-execution-request') {
     fail('Valid independent-execution-request from ExecutionBroker is required');
@@ -193,7 +210,8 @@ export async function executeAuthenticatedVerification({
   }));
 
   if (!isPlainObject(response)) fail('Execution authority transport returned invalid response');
-  const verifyNow = Number.isSafeInteger(response.now) ? response.now : now;
+  // Never trust a transport-supplied clock for expiry/staleness checks.
+  const verifyNow = Number.isSafeInteger(consumeNow) ? consumeNow : Math.max(now, Date.now());
 
   let consumed;
   try {
@@ -243,8 +261,8 @@ export async function executeAuthenticatedVerification({
     environment: request.environment,
     receipt: authority.kind === 'ed25519' ? structuredClone(response.receipt) : null,
     payload: authority.kind === 'github-attestation' ? structuredClone(response.payload) : null,
-    stdout: response.stdout,
-    stderr: response.stderr,
+    stdout: serializeOutput(response.stdout),
+    stderr: serializeOutput(response.stderr),
   });
 }
 
@@ -273,8 +291,8 @@ export function verifyAuthenticatedExecutionRecord({
       receipt: record.receipt,
       payload: record.payload,
       authority,
-      stdout: record.stdout,
-      stderr: record.stderr,
+      stdout: deserializeOutput(record.stdout),
+      stderr: deserializeOutput(record.stderr),
     });
   } catch (err) {
     if (err instanceof ExecutionReceiptError) fail(err.message);

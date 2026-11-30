@@ -223,8 +223,9 @@ test('EA-04 positive end-to-end: broker -> authority transport -> evaluateRun ->
     const receiptRecord = await executeAuthenticatedVerification({
       request,
       trustPolicy: ctx.trustPolicy,
-      transport: createSignedTransport({ privateKey: ctx.privateKey }),
+      transport: createSignedTransport({ privateKey: ctx.privateKey, stdout: Buffer.from([0x00, 0x01, 0x7f, 0xff]) }),
       now: 1700000000000,
+      consumeNow: 1700000000600,
     });
     assert.equal(receiptRecord.kind, 'authenticated-execution-receipt');
 
@@ -333,8 +334,21 @@ test('EA-04 adversarial: missing trust policy, tampered receipt, wrong tree, wro
         trustPolicy: ctx.trustPolicy,
         transport: createSignedTransport({ privateKey: rogue.privateKey, executionId: 'exec-rogue' }),
         now: 1700000000000,
+        consumeNow: 1700000000600,
       }),
       /signature verification failed/,
+    );
+
+    // Transport-supplied response.now cannot bypass expired authority clock
+    await assert.rejects(
+      () => executeAuthenticatedVerification({
+        request,
+        trustPolicy: ctx.trustPolicy,
+        transport: createSignedTransport({ privateKey: ctx.privateKey, executionId: 'exec-late' }),
+        now: 1700000000000,
+        consumeNow: 1700000400000,
+      }),
+      /Invalid or expired execution challenge/,
     );
 
     // Valid receipt for further adversarial acceptance tests
@@ -343,6 +357,7 @@ test('EA-04 adversarial: missing trust policy, tampered receipt, wrong tree, wro
       trustPolicy: ctx.trustPolicy,
       transport: createSignedTransport({ privateKey: ctx.privateKey, executionId: 'exec-valid-1' }),
       now: 1700000000000,
+      consumeNow: 1700000000600,
     });
 
     // 1. Missing trust policy
@@ -384,6 +399,18 @@ test('EA-04 adversarial: missing trust policy, tampered receipt, wrong tree, wro
     assert.equal(wrongTree.state, 'BLOCKED');
     assert.ok(wrongTree.blockers.some((b) => b.code === 'INVALID_AUTHENTICATED_EXECUTION_RECEIPT'));
 
+    // 3b. Missing expectedGitState fails closed
+    const missingGit = decideAcceptance({
+      contract: ctx.contract,
+      verification: ctx.verification,
+      reviews: [ctx.review],
+      executionReceipts: [receiptRecord],
+      executionTrustPolicy: ctx.trustPolicy,
+      rootDir: ctx.rootDir,
+    });
+    assert.equal(missingGit.state, 'BLOCKED');
+    assert.ok(missingGit.blockers.some((b) => b.code === 'MISSING_EXPECTED_GIT_STATE'));
+
     // 4. Persisted Autopilot gate fails closed if trustPolicy is omitted on recomputation
     evaluateRun({
       run: ctx.run,
@@ -392,6 +419,7 @@ test('EA-04 adversarial: missing trust policy, tampered receipt, wrong tree, wro
       reviews: [ctx.review],
       executionReceipts: [receiptRecord],
       executionTrustPolicy: ctx.trustPolicy,
+      expectedGitState: { commitSha: ctx.commitSha, treeSha: ctx.treeSha },
       rootDir: ctx.rootDir,
     });
     const autopilotState = {

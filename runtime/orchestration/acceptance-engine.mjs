@@ -305,6 +305,18 @@ export function decideAcceptance({
     } else if (!evidenceRunId) {
       blockers.push({ code: 'MISSING_EXECUTION_RUN_BINDING' });
     } else {
+      const expectedCommitSha = expectedGitState?.commitSha ?? execPolicy.expectedCommitSha ?? null;
+      const expectedTreeSha = expectedGitState?.treeSha ?? execPolicy.expectedTreeSha ?? null;
+      const gitShaRe = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+      if (!expectedCommitSha || !expectedTreeSha || !gitShaRe.test(expectedCommitSha) || !gitShaRe.test(expectedTreeSha)) {
+        blockers.push({ code: 'MISSING_EXPECTED_GIT_STATE' });
+      }
+      const coveredCriteria = new Set(execPolicy.commands.map((c) => c?.criterionId).filter(Boolean));
+      for (const criterion of contract.acceptanceCriteria) {
+        if (criterion.requiredEvidence !== false && !coveredCriteria.has(criterion.id)) {
+          blockers.push({ code: 'EXECUTION_POLICY_INCOMPLETE_COVERAGE', criterionId: criterion.id });
+        }
+      }
       for (const cmd of execPolicy.commands) {
         if (!object(cmd) || typeof cmd.criterionId !== 'string' || typeof cmd.verificationClass !== 'string'
             || typeof cmd.command !== 'string' || typeof cmd.environment !== 'string') {
