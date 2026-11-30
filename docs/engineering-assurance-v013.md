@@ -36,3 +36,5 @@ EA-03 contract constructor test passed on Ubuntu and Windows in run 46384764781 
 
 ## EA-03 step 4 candidate
 Persist evaluation inputs by run state revision, validate the canonical contract/run binding, recompute acceptance from the persisted snapshot at protected transitions, and route direct transition and CLI calls through one gate. Unbound protected transitions fail closed; explicit legacy migration remains step 5. The prior permissive test expectations are replaced with rejection and a positive persisted-evidence lifecycle fixture; all six red assertions are preserved. CI and further adversarial coverage pending. Local records are not authenticated execution evidence (EA-04).
+
+Step 4 first candidate CI 46401068826: all six adversarial assertions and Autopilot passed on both OS; exact release validation failed CFG-INT-06 because the new evidence gate ran before the existing configuration blocker diagnostic. Correction preserves that diagnostic and explicitly reloads/evaluates configuration authority at protected transitions, failing closed on unreadable registry. No existing assertions weakened. Retest pending.

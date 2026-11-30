@@ -73,3 +73,15 @@ for (const stage of ['VERIFY', 'REVIEW', 'COMPLETE']) {
     assert.deepEqual(state, before);
   });
 }
+
+test('EA-03 configuration blockers are rejected before missing-evidence diagnostics', () => {
+  const state = { currentStage: 'VERIFY' };
+  const result = { status: 'completed', orchestration: {
+    activeContractId: 'INC-NONEXISTENT', activeRunId: 'run-nonexistent',
+    sourceFingerprint: 'sha256:' + 'a'.repeat(64),
+    configurationReadiness: { gateState: 'WAITING_FOR_USER', blockingRequirements: ['CFG-001'] },
+  } };
+  const before = structuredClone(state);
+  assert.throws(() => enforceAutopilotOrchestrationGate(state, result), /VERIFY stage cannot complete while configuration readiness gate is WAITING_FOR_USER/);
+  assert.deepEqual(state, before);
+});

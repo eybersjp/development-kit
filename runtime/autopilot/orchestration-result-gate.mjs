@@ -2,6 +2,7 @@ import { loadDevelopmentContract } from '../orchestration/development-contract.m
 import { loadCurrentRunState } from '../orchestration/orchestration-run.mjs';
 import { contractEvaluationFingerprint, loadRunEvaluation } from '../orchestration/evidence-store.mjs';
 import { decideAcceptance } from '../orchestration/acceptance-engine.mjs';
+import { loadConfigurationRegistry, evaluateConfigurationReadiness } from '../orchestration/configuration-readiness.mjs';
 
 export class AutopilotOrchestrationGateError extends Error {
   constructor(message) {
@@ -37,10 +38,23 @@ function persistedDecision(state, binding, rootDir) {
       !input.verification || input.verification.runId !== activeRunId) {
     throw new AutopilotOrchestrationGateError('Persisted evaluation evidence is missing or mismatched');
   }
+  // Fail closed on unreadable or malformed configuration authority; the
+  // acceptance engine's optional-registry fallback is not sufficient here.
+  const registry = loadConfigurationRegistry(rootDir);
+  if (!Array.isArray(registry.requirements)) {
+    throw new AutopilotOrchestrationGateError('Persisted configuration registry is invalid');
+  }
+  const configurationReadiness = evaluateConfigurationReadiness({
+    rootDir, requirements: registry.requirements,
+    activeContractId, activeRunId,
+  });
+  if (['BLOCKED', 'WAITING_FOR_USER'].includes(configurationReadiness.state)) {
+    throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete while configuration readiness gate is ' + configurationReadiness.state);
+  }
   const decision = decideAcceptance({
     contract, verification: input.verification, reviews: input.reviews,
     controlManifests: input.controlManifests, approvals: input.approvals,
-    architectureDrift: input.architectureDrift, rootDir,
+    architectureDrift: input.architectureDrift, configurationReadiness, rootDir,
   });
   if (decision.verificationVerdict !== 'PASS' || decision.blockers.length ||
       decision.state !== run.acceptanceState || run.verificationVerdict !== 'PASS' ||
@@ -56,7 +70,7 @@ function persistedDecision(state, binding, rootDir) {
   if (state.currentStage !== 'VERIFY' && decision.state !== 'ACCEPTED') {
     throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete without recomputed acceptance');
   }
-  return { contract, run, decision };
+  return { contract, run, decision, configurationReadiness };
 }
 
 export function enforceAutopilotOrchestrationGate(state, result, rootDir = process.cwd()) {
@@ -87,10 +101,6 @@ export function enforceAutopilotOrchestrationGate(state, result, rootDir = proce
     throw new AutopilotOrchestrationGateError('Development Contract source fingerprint changed during active orchestration');
   }
 
-  const authoritative = protectedCompletion
-    ? persistedDecision(state, { activeContractId, activeRunId, sourceFingerprint }, rootDir)
-    : null;
-
   const configurationReadiness = object(orchestration.configurationReadiness)
     ? {
         gateState: orchestration.configurationReadiness.gateState ?? 'NOT_APPLICABLE',
@@ -117,6 +127,10 @@ export function enforceAutopilotOrchestrationGate(state, result, rootDir = proce
     }
   }
 
+  const authoritative = protectedCompletion
+    ? persistedDecision(state, { activeContractId, activeRunId, sourceFingerprint }, rootDir)
+    : null;
+
   state.orchestration = {
     activeContractId,
     activeRunId,
@@ -127,7 +141,13 @@ export function enforceAutopilotOrchestrationGate(state, result, rootDir = proce
     acceptanceState: authoritative?.decision.state ?? 'PENDING',
     requiredGates: authoritative ? [...new Set([...authoritative.decision.requiredGates.verification, ...authoritative.decision.requiredGates.reviewers, ...authoritative.decision.requiredGates.controlDomains, ...authoritative.decision.requiredGates.humanApprovals])] : [],
     completedGates: authoritative?.decision.state === 'ACCEPTED' ? [...new Set([...authoritative.decision.requiredGates.verification, ...authoritative.decision.requiredGates.reviewers, ...authoritative.decision.requiredGates.controlDomains, ...authoritative.decision.requiredGates.humanApprovals])] : [],
-    configurationReadiness
+    configurationReadiness: authoritative ? {
+      gateState: authoritative.configurationReadiness.state,
+      blockingRequirements: authoritative.configurationReadiness.blockingRequirements,
+      deferredRequirements: authoritative.configurationReadiness.deferredRequirements,
+      totalRequirements: authoritative.configurationReadiness.counts.total,
+      missingRequirements: authoritative.configurationReadiness.counts.missing,
+    } : configurationReadiness
   };
   return { legacy: false, enforced: true, orchestration: state.orchestration };
 }

@@ -200,3 +200,5 @@ EA-03: bounded contract input committed under docs/engineering-assurance-ea03-co
 EA-03 step 2 verified: named runtime contract test passed both OS jobs in CI 46384764781 at e59547f2658a40a2db19d19fcb097e06b498fc0f. Step 3 adversarial tests added; expected baseline failures pending CI. Release blocked.
 
 - EA-03 step 3 red evidence: CI 46393616973 on eb31354166cac0b592356c3830b905ad3ab7ebf0, six expected missing-exception failures on each OS. Step 4 candidate persists revision-bound evaluation inputs and recomputes protected transitions through the shared API/CLI gate. Positive lifecycle fixture uses persisted contract/evaluation. CI pending; explicit migration and provenance still outstanding.
+
+- EA-03 step 4 candidate 2971321f520a336f7c21939f7f2c6c50c5d11d0d: CI 46401068826 confirms all six red tests now pass on both OS, but exact release command failed CFG-INT-06. Correction preserves blocker precedence and explicitly evaluates persisted configuration registry; retest required. Step 5 not authorized to advance until step 4 verification passes.
