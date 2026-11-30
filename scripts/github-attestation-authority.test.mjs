@@ -79,3 +79,18 @@ test('EA-04 keyless authority rejects missing, wrong or unsigned subject metadat
   assert.throws(() => validateGitHubAttestationOutput(JSON.stringify([{verificationResult:{...v,verifiedTimestamps:[]}}]),digest),/trusted timestamp/);
   assert.throws(() => validateGitHubAttestationOutput(JSON.stringify([{verificationResult:v}]),'sha256:'+'b'.repeat(64)),/verified subject/);
 });
+
+test('EA-04 authority smoke separates challenge, signer and verifier and pins privileged actions', () => {
+  const workflow = fs.readFileSync(new URL('../.github/workflows/ea04-attestation-smoke.yml', import.meta.url), 'utf8');
+  const sign = workflow.slice(workflow.indexOf('  sign-fixture:'), workflow.indexOf('  verify-fixture:'));
+  const verify = workflow.slice(workflow.indexOf('  verify-fixture:'));
+  assert.match(sign, /needs: issue-fixture/);
+  assert.match(sign, /id-token: write/);
+  assert.match(sign, /attestations: write/);
+  assert.doesNotMatch(sign, /uses: actions\/checkout/);
+  assert.match(sign, /uses: actions\/attest@[a-f0-9]{40}/);
+  assert.match(verify, /needs: \[issue-fixture, sign-fixture\]/);
+  assert.doesNotMatch(verify, /id-token: write|attestations: write/);
+  assert.match(verify, /DKF_NATIVE_ATTESTATION_VERIFIED/);
+  assert.match(verify, /DKF_SMOKE_REPLAY_REJECTED/);
+});

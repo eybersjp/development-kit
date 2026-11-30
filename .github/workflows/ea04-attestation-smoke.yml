@@ -1,0 +1,217 @@
+name: EA-04 authority smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ea04-attestation-smoke.yml'
+      - 'runtime/orchestration/github-attestation-authority.mjs'
+      - 'runtime/orchestration/execution-challenge-ledger.mjs'
+      - 'runtime/orchestration/execution-receipt.mjs'
+      - 'scripts/github-attestation-authority.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  issue-fixture:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      challenge: ${{ steps.issue.outputs.challenge }}
+      tree: ${{ steps.issue.outputs.tree }}
+    steps:
+      - name: Issue independent smoke challenge
+        id: issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          SOURCE_SHA: ${{ github.sha }}
+          SIGNER_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          export DKF_TREE="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$CANDIDATE_SHA" --jq '.tree.sha')"
+          export DKF_GH_DIGEST="sha256:$(sha256sum "$(command -v gh)" | cut -d' ' -f1)"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { createHash, randomBytes } from 'node:crypto';
+          const e = process.env;
+          const digest = x => 'sha256:' + createHash('sha256').update(x).digest('hex');
+          const now = Date.now();
+          const challenge = randomBytes(32).toString('hex');
+          const policy = {
+            authorityId: 'github-smoke', repository: e.GITHUB_REPOSITORY,
+            signerWorkflow: e.GITHUB_REPOSITORY + '/.github/workflows/ea04-attestation-smoke.yml',
+            signerDigest: e.SIGNER_SHA, sourceDigest: e.SOURCE_SHA,
+            sourceRef: e.GITHUB_REF, ghSha256: e.DKF_GH_DIGEST,
+          };
+          for (const x of [e.CANDIDATE_SHA, e.DKF_TREE, policy.signerDigest, policy.sourceDigest]) {
+            if (!/^[a-f0-9]{40}$/.test(x)) throw Error('Invalid Git identity');
+          }
+          const expected = {
+            repository: e.GITHUB_REPOSITORY, contractId: 'INC-EA-04-SMOKE',
+            runId: 'github-' + e.GITHUB_RUN_ID + '-' + e.GITHUB_RUN_ATTEMPT,
+            criterionId: 'AC-SMOKE', requirementId: null, verificationClass: 'command',
+            commandFingerprint: digest('node --version'), commitSha: e.CANDIDATE_SHA,
+            treeSha: e.DKF_TREE, environment: 'github-ubuntu-smoke',
+            authorityId: policy.authorityId, challenge, notBefore: now, maxAgeMs: 1800000,
+          };
+          const root = path.join(e.RUNNER_TEMP, 'ea04-authority');
+          fs.mkdirSync(path.join(root, 'issued'), { recursive: true });
+          fs.writeFileSync(path.join(root, 'policy.json'), JSON.stringify(policy));
+          fs.writeFileSync(path.join(root, 'expected.json'), JSON.stringify(expected));
+          fs.writeFileSync(path.join(root, 'issued', challenge + '.json'), JSON.stringify({
+            schemaVersion: '1.0.0', expected, authorityKind: 'github-attestation',
+            authorityKeyFingerprint: digest('DKF-GITHUB-ATTESTATION-POLICY-v1\n' + JSON.stringify(policy)),
+            expiresAt: now + expected.maxAgeMs,
+          }), { flag: 'wx' });
+          fs.appendFileSync(e.GITHUB_OUTPUT, 'challenge=' + challenge + '\ntree=' + e.DKF_TREE + '\n');
+          NODE
+      - name: Preserve issued smoke challenge
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ea04-authority-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ea04-authority/
+          retention-days: 7
+          if-no-files-found: error
+
+  sign-fixture:
+    needs: issue-fixture
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # No candidate checkout or execution of candidate-controlled code in the
+      # signing job. This fixed, harmless command exercises the platform only.
+      - name: Execute fixed smoke command and create canonical receipt
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          DKF_TREE: ${{ needs.issue-fixture.outputs.tree }}
+          DKF_CHALLENGE: ${{ needs.issue-fixture.outputs.challenge }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { createHash } from 'node:crypto';
+          import { spawnSync } from 'node:child_process';
+          const e = process.env;
+          const digest = x => 'sha256:' + createHash('sha256').update(x).digest('hex');
+          if (!/^[a-f0-9]{64}$/.test(e.DKF_CHALLENGE)) throw Error('Invalid challenge');
+          const startedAt = new Date().toISOString();
+          const result = spawnSync(process.execPath, ['--version'], {
+            cwd: e.RUNNER_TEMP, env: {}, encoding: 'utf8', timeout: 10000,
+          });
+          const completedAt = new Date().toISOString();
+          if (result.error || result.signal || result.status !== 0) throw Error('Smoke command failed');
+          const stdout = result.stdout, stderr = result.stderr;
+          const payload = {
+            schemaVersion: '1.0.0', authorityId: 'github-smoke',
+            executionId: 'github-' + e.GITHUB_RUN_ID + '-' + e.GITHUB_RUN_ATTEMPT + '-smoke',
+            challenge: e.DKF_CHALLENGE, repository: e.GITHUB_REPOSITORY,
+            contractId: 'INC-EA-04-SMOKE',
+            runId: 'github-' + e.GITHUB_RUN_ID + '-' + e.GITHUB_RUN_ATTEMPT,
+            criterionId: 'AC-SMOKE', requirementId: null, verificationClass: 'command',
+            commandFingerprint: digest('node --version'), commitSha: e.CANDIDATE_SHA,
+            treeSha: e.DKF_TREE, environment: 'github-ubuntu-smoke',
+            startedAt, completedAt, exitCode: result.status,
+            stdoutSha256: digest(stdout), stderrSha256: digest(stderr),
+          };
+          const root = path.join(e.RUNNER_TEMP, 'ea04-receipt');
+          fs.mkdirSync(root, { recursive: true });
+          fs.writeFileSync(path.join(root, 'execution-receipt.bin'), 'DKF-EXECUTION-RECEIPT-v1\n' + JSON.stringify(payload), { flag: 'wx' });
+          fs.writeFileSync(path.join(root, 'receipt.json'), JSON.stringify({ payload, stdout, stderr }), { flag: 'wx' });
+          NODE
+      - name: Attest smoke receipt using GitHub OIDC
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/ea04-receipt/execution-receipt.bin
+      - name: Preserve signed subject and fixture output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ea04-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ea04-receipt/
+          retention-days: 7
+          if-no-files-found: error
+
+  verify-fixture:
+    needs: [issue-fixture, sign-fixture]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Retrieve authority challenge
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ea04-authority-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ea04-authority
+      - name: Retrieve signed smoke receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ea04-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ea04-receipt
+      - name: Independently verify GitHub signature with pinned identity
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+          SIGNER_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          gh attestation verify "$RUNNER_TEMP/ea04-receipt/execution-receipt.bin" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ea04-attestation-smoke.yml" \
+            --signer-digest "$SIGNER_SHA" --source-digest "$SOURCE_SHA" --source-ref "$GITHUB_REF" \
+            --deny-self-hosted-runners --cert-oidc-issuer https://token.actions.githubusercontent.com \
+            --predicate-type https://slsa.dev/provenance/v1 --format json --hostname github.com \
+            > "$RUNNER_TEMP/ea04-native-verification.json"
+          printf 'DKF_NATIVE_ATTESTATION_VERIFIED=1\n'
+      - name: Check out candidate for read-only adapter integration test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify genuine receipt through DKF and reject replay
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          export DKF_GH_PATH="$(command -v gh)"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import assert from 'node:assert/strict';
+          import { ExecutionChallengeLedger } from './runtime/orchestration/execution-challenge-ledger.mjs';
+          import { executionReceiptSigningBytes } from './runtime/orchestration/execution-receipt.mjs';
+          const e = process.env;
+          const root = path.join(e.RUNNER_TEMP, 'ea04-authority');
+          const receipts = path.join(e.RUNNER_TEMP, 'ea04-receipt');
+          const policy = JSON.parse(fs.readFileSync(path.join(root, 'policy.json'), 'utf8'));
+          const fixture = JSON.parse(fs.readFileSync(path.join(receipts, 'receipt.json'), 'utf8'));
+          assert.equal(fixture.payload.commitSha, e.CANDIDATE_SHA);
+          assert.deepEqual(executionReceiptSigningBytes(fixture.payload), fs.readFileSync(path.join(receipts, 'execution-receipt.bin')));
+          const args = { ...fixture, authority: { id: policy.authorityId, kind: 'github-attestation', policy },
+            ghPath: e.DKF_GH_PATH, token: e.GH_TOKEN };
+          const ledger = new ExecutionChallengeLedger({ authorityDirectory: root });
+          const verified = ledger.consumeAttested(args);
+          assert.equal(verified.verified, true);
+          assert.equal(verified.proofType, 'github-artifact-attestation');
+          const reopened = new ExecutionChallengeLedger({ authorityDirectory: root });
+          assert.throws(() => reopened.consumeAttested(args), /challenge already consumed/);
+          console.log('DKF_SMOKE_ATTESTATION_VERIFIED=1');
+          console.log('DKF_SMOKE_REPLAY_REJECTED=1');
+          console.log('DKF_SMOKE_RECEIPT_DIGEST=' + verified.receiptSha256);
+          NODE
