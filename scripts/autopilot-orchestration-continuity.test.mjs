@@ -7,8 +7,8 @@ import { createInitialState, calculateNextAction, recordResultState } from '../r
 
 import { enforceAutopilotOrchestrationGate } from '../runtime/autopilot/orchestration-result-gate.mjs';
 
-test('legacy result remains compatible before any Development Contract is bound', () => {
-  const state = { currentStage: 'VERIFY' };
+test('legacy result remains compatible at non-protected stages before a Development Contract is bound', () => {
+  const state = { currentStage: 'UNDERSTAND' };
   const result = { status: 'completed' };
   assert.deepEqual(enforceAutopilotOrchestrationGate(state, result), { legacy: true, enforced: false });
 });

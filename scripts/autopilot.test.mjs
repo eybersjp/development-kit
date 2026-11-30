@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { prepareTaskRun, evaluateRun, createVerificationRecord } from '../runtime/orchestration/index.mjs';
 
 import { validateWorkflowState, validateAction, validateActionResult } from '../runtime/autopilot/validators.mjs';
 import { getProjectIdentity } from '../runtime/autopilot/project-identity.mjs';
@@ -405,6 +406,22 @@ test('20. Full 9-Stage Lifecycle Progression End-to-End', () => {
   const tmpDir = createTempDir();
   let state = createInitialState({ autonomy: 'guided-autopilot' }, tmpDir);
   const stages = ['UNDERSTAND', 'DEFINE', 'DESIGN', 'PLAN', 'IMPLEMENT', 'VERIFY', 'REVIEW', 'SIMPLIFY', 'COMPLETE'];
+  fs.writeFileSync(path.join(tmpDir, 'spec.md'), '# Spec\nRequired behavior.\n');
+  const { contract, run } = prepareTaskRun({
+    rootDir: tmpDir, projectId: state.projectId, runId: 'run-positive',
+    task: { id: 'TASK-POSITIVE', status: 'approved', objective: 'Verify lifecycle', risk: { level: 0 },
+      acceptanceCriteria: [{ id: 'AC-POSITIVE', statement: 'Required behavior passes tests', verificationType: ['test'] }],
+      requiredVerification: ['tests'] },
+    authoritativeSources: [{ path: 'spec.md', kind: 'specification', authority: 'required' }],
+    capabilities: { fileRead: true, fileWrite: true, shell: true, git: true, freshContext: true },
+  });
+  const verification = createVerificationRecord({
+    contract, runId: run.runId, role: 'spec-verifier', sourceFingerprint: contract.sourceFingerprint,
+    criteria: [{ id: 'AC-POSITIVE', status: 'PASS', evidence: [{ type: 'test', id: 'positive-tests' }] }],
+  });
+  const evaluated = evaluateRun({ run, contract, verification, rootDir: tmpDir });
+  assert.equal(evaluated.acceptance.state, 'ACCEPTED');
+  const binding = { activeContractId: contract.contractId, activeRunId: run.runId, sourceFingerprint: contract.sourceFingerprint };
 
   for (let i = 0; i < stages.length; i++) {
     assert.equal(state.currentStage, stages[i]);
@@ -418,7 +435,8 @@ test('20. Full 9-Stage Lifecycle Progression End-to-End', () => {
       status: 'completed'
     };
 
-    state = recordResultState(state, result);
+    if (['VERIFY', 'REVIEW', 'SIMPLIFY', 'COMPLETE'].includes(state.currentStage)) result.orchestration = binding;
+    state = recordResultState(state, result, tmpDir);
   }
 
   assert.equal(state.workflowStatus, 'completed');

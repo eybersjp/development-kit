@@ -6,6 +6,7 @@
  */
 
 import crypto from 'node:crypto';
+import { enforceAutopilotOrchestrationGate } from './orchestration-result-gate.mjs';
 import { getProjectIdentity } from './project-identity.mjs';
 import { generateSecurityToken, verifyTokenHash } from './security-tokens.mjs';
 
@@ -336,7 +337,7 @@ export function beginActionState(state, actionId) {
   return state;
 }
 
-export function recordResultState(state, result) {
+export function recordResultState(state, result, rootDir = process.cwd()) {
   if (state.workflowStatus === 'paused') {
     throw new Error('Workflow is paused');
   }
@@ -360,6 +361,8 @@ export function recordResultState(state, result) {
     state.updatedAt = new Date().toISOString();
     return state;
   }
+
+  enforceAutopilotOrchestrationGate(state, result, rootDir);
 
   if (result.status === 'completed') {
     state.completedStages.push(state.currentStage);

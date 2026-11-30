@@ -21,7 +21,6 @@ import {
   confirmCancelState,
 } from '../runtime/autopilot/transition-model.mjs';
 import { validateActionResult } from '../runtime/autopilot/validators.mjs';
-import { enforceAutopilotOrchestrationGate } from '../runtime/autopilot/orchestration-result-gate.mjs';
 
 function parseArgs() {
   const options = {};
@@ -199,8 +198,7 @@ function main() {
       }
 
       validateActionResult(rawResultData);
-      enforceAutopilotOrchestrationGate(currentState, rawResultData);
-      const updatedState = recordResultState(currentState, rawResultData);
+      const updatedState = recordResultState(currentState, rawResultData, rootDir);
       saveStateRevision(updatedState, rootDir);
       return respond(true, { message: 'Action result recorded successfully', state: updatedState });
     } catch (err) {

@@ -1,5 +1,7 @@
 import {
   ensureDevelopmentContract,
+  loadDevelopmentContract,
+  canonicalJson,
   persistDevelopmentContract,
   validateDevelopmentContract,
 } from './development-contract.mjs';
@@ -7,12 +9,14 @@ import { bindAuthoritativeSources, createPolicyBoundDevelopmentContract } from '
 import { buildContextPackage } from './context-package.mjs';
 import {
   createOrchestrationRun,
+  loadCurrentRunState,
   persistFinalRunState,
   persistRunManifest,
   persistRunStateRevision,
   updateRun,
 } from './orchestration-run.mjs';
 import { decideAcceptance } from './acceptance-engine.mjs';
+import { persistRunEvaluation } from './evidence-store.mjs';
 import { decideCorrection } from './correction-engine.mjs';
 
 export function prepareTaskRun({
@@ -79,6 +83,14 @@ export function evaluateRun({ run, contract, verification, reviews, controlManif
   if (verification && verification.runId !== run.runId) {
     throw new Error('Verification run does not match active orchestration run');
   }
+  const persistedContract = loadDevelopmentContract(contract.contractId, rootDir);
+  if (persistedContract && canonicalJson(persistedContract) !== canonicalJson(contract)) {
+    throw new Error('Evaluation contract differs from persisted Development Contract');
+  }
+  const currentRun = loadCurrentRunState(run.contractId, run.runId, rootDir);
+  if (currentRun && canonicalJson(currentRun) !== canonicalJson(run)) {
+    throw new Error('Evaluation run differs from persisted current run');
+  }
   const acceptance = decideAcceptance({
     contract,
     verification,
@@ -93,6 +105,7 @@ export function evaluateRun({ run, contract, verification, reviews, controlManif
     acceptanceState: acceptance.state,
     state: acceptance.state === 'ACCEPTED' ? 'ACCEPTED' : acceptance.state === 'BLOCKED' ? 'BLOCKED' : 'PAUSED',
   });
+  persistRunEvaluation({ run: updatedRun, contract, verification, reviews, controlManifests, approvals, architectureDrift }, rootDir);
   persistRunStateRevision(updatedRun, rootDir);
   if (['ACCEPTED', 'BLOCKED'].includes(updatedRun.state)) persistFinalRunState(updatedRun, rootDir);
   return { acceptance, run: updatedRun };

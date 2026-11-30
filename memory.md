@@ -198,3 +198,5 @@ Owner approved the full evidence-driven engineering assurance direction. Actual 
 EA-03: bounded contract input committed under docs/engineering-assurance-ea03-contract.json; runtime validation and adversarial red tests pending. Documentation baseline CI 46378158422 passed both OS environments. No EA-03 acceptance claimed.
 
 EA-03 step 2 verified: named runtime contract test passed both OS jobs in CI 46384764781 at e59547f2658a40a2db19d19fcb097e06b498fc0f. Step 3 adversarial tests added; expected baseline failures pending CI. Release blocked.
+
+- EA-03 step 3 red evidence: CI 46393616973 on eb31354166cac0b592356c3830b905ad3ab7ebf0, six expected missing-exception failures on each OS. Step 4 candidate persists revision-bound evaluation inputs and recomputes protected transitions through the shared API/CLI gate. Positive lifecycle fixture uses persisted contract/evaluation. CI pending; explicit migration and provenance still outstanding.

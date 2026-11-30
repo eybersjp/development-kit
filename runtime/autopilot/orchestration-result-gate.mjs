@@ -1,3 +1,8 @@
+import { loadDevelopmentContract } from '../orchestration/development-contract.mjs';
+import { loadCurrentRunState } from '../orchestration/orchestration-run.mjs';
+import { contractEvaluationFingerprint, loadRunEvaluation } from '../orchestration/evidence-store.mjs';
+import { decideAcceptance } from '../orchestration/acceptance-engine.mjs';
+
 export class AutopilotOrchestrationGateError extends Error {
   constructor(message) {
     super(message);
@@ -14,13 +19,55 @@ function requiredString(value, label) {
   return value.trim();
 }
 
-export function enforceAutopilotOrchestrationGate(state, result) {
+const protectedStages = new Set(['VERIFY', 'REVIEW', 'COMPLETE']);
+
+function persistedDecision(state, binding, rootDir) {
+  const { activeContractId, activeRunId, sourceFingerprint } = binding;
+  const contract = loadDevelopmentContract(activeContractId, rootDir);
+  const run = loadCurrentRunState(activeContractId, activeRunId, rootDir);
+  if (!contract || !run || contract.contractId !== activeContractId ||
+      run.contractId !== activeContractId || run.runId !== activeRunId ||
+      run.taskId !== contract.taskId || contract.sourceFingerprint !== sourceFingerprint ||
+      run.sourceFingerprint !== sourceFingerprint ||
+      (state.projectId && state.projectId !== contract.projectId)) {
+    throw new AutopilotOrchestrationGateError('Persisted contract and active run binding is missing or mismatched');
+  }
+  const input = loadRunEvaluation(activeContractId, activeRunId, run.stateRevision, rootDir);
+  if (!input || input.contractFingerprint !== contractEvaluationFingerprint(contract) ||
+      !input.verification || input.verification.runId !== activeRunId) {
+    throw new AutopilotOrchestrationGateError('Persisted evaluation evidence is missing or mismatched');
+  }
+  const decision = decideAcceptance({
+    contract, verification: input.verification, reviews: input.reviews,
+    controlManifests: input.controlManifests, approvals: input.approvals,
+    architectureDrift: input.architectureDrift, rootDir,
+  });
+  if (decision.verificationVerdict !== 'PASS' || decision.blockers.length ||
+      decision.state !== run.acceptanceState || run.verificationVerdict !== 'PASS' ||
+      run.state !== (decision.state === 'ACCEPTED' ? 'ACCEPTED' : 'PAUSED')) {
+    throw new AutopilotOrchestrationGateError('Persisted verification or acceptance is not valid for the active run');
+  }
+  // Never silently lose additional run-selected gates.
+  for (const key of ['verification', 'reviewers', 'controlDomains', 'humanApprovals']) {
+    if (!(run.requiredGates[key] ?? []).every(item => decision.requiredGates[key]?.includes(item))) {
+      throw new AutopilotOrchestrationGateError('Persisted run requires additional gates not covered by acceptance');
+    }
+  }
+  if (state.currentStage !== 'VERIFY' && decision.state !== 'ACCEPTED') {
+    throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete without recomputed acceptance');
+  }
+  return { contract, run, decision };
+}
+
+export function enforceAutopilotOrchestrationGate(state, result, rootDir = process.cwd()) {
   if (!state || !result) throw new AutopilotOrchestrationGateError('Autopilot state and result are required');
+  const protectedCompletion = result.status === 'completed' && protectedStages.has(state.currentStage);
   const orchestration = result.orchestration;
   if (orchestration === undefined || orchestration === null) {
     if (state.orchestration?.activeContractId) {
       throw new AutopilotOrchestrationGateError('Contract-aware Autopilot state cannot omit orchestration evidence or downgrade to legacy mode');
     }
+    if (protectedCompletion) throw new AutopilotOrchestrationGateError('Protected stage requires a Development Contract and persisted evaluation; legacy migration required');
     return { legacy: true, enforced: false };
   }
   if (!object(orchestration)) throw new AutopilotOrchestrationGateError('result.orchestration must be an object');
@@ -33,19 +80,16 @@ export function enforceAutopilotOrchestrationGate(state, result) {
   if (state.orchestration?.activeContractId && state.orchestration.activeContractId !== activeContractId) {
     throw new AutopilotOrchestrationGateError('Active Development Contract changed without an explicit lifecycle transition');
   }
+  if (state.orchestration?.activeRunId && state.orchestration.activeRunId !== activeRunId) {
+    throw new AutopilotOrchestrationGateError('Active orchestration run changed without an explicit lifecycle transition');
+  }
   if (state.orchestration?.sourceFingerprint && state.orchestration.sourceFingerprint !== sourceFingerprint) {
     throw new AutopilotOrchestrationGateError('Development Contract source fingerprint changed during active orchestration');
   }
 
-  if (result.status === 'completed' && state.currentStage === 'VERIFY' && orchestration.verificationVerdict !== 'PASS') {
-    throw new AutopilotOrchestrationGateError('VERIFY stage cannot complete unless independent verification verdict is PASS');
-  }
-  if (result.status === 'completed' && state.currentStage === 'REVIEW' && orchestration.acceptanceState !== 'ACCEPTED') {
-    throw new AutopilotOrchestrationGateError('REVIEW stage cannot complete unless deterministic acceptance state is ACCEPTED');
-  }
-  if (result.status === 'completed' && state.currentStage === 'COMPLETE' && orchestration.acceptanceState !== 'ACCEPTED') {
-    throw new AutopilotOrchestrationGateError('COMPLETE stage cannot complete unless the active increment is accepted');
-  }
+  const authoritative = protectedCompletion
+    ? persistedDecision(state, { activeContractId, activeRunId, sourceFingerprint }, rootDir)
+    : null;
 
   const configurationReadiness = object(orchestration.configurationReadiness)
     ? {
@@ -77,12 +121,12 @@ export function enforceAutopilotOrchestrationGate(state, result) {
     activeContractId,
     activeRunId,
     sourceFingerprint,
-    riskLevel: Number.isInteger(orchestration.riskLevel) ? orchestration.riskLevel : state.orchestration?.riskLevel ?? null,
-    correctionAttempt: Number.isInteger(orchestration.correctionAttempt) ? orchestration.correctionAttempt : state.orchestration?.correctionAttempt ?? 0,
-    verificationVerdict: orchestration.verificationVerdict ?? state.orchestration?.verificationVerdict ?? null,
-    acceptanceState: orchestration.acceptanceState ?? state.orchestration?.acceptanceState ?? 'PENDING',
-    requiredGates: Array.isArray(orchestration.requiredGates) ? structuredClone(orchestration.requiredGates) : state.orchestration?.requiredGates ?? [],
-    completedGates: Array.isArray(orchestration.completedGates) ? structuredClone(orchestration.completedGates) : state.orchestration?.completedGates ?? [],
+    riskLevel: authoritative?.contract.risk.level ?? state.orchestration?.riskLevel ?? null,
+    correctionAttempt: authoritative?.run.correctionAttempt ?? state.orchestration?.correctionAttempt ?? 0,
+    verificationVerdict: authoritative?.decision.verificationVerdict ?? null,
+    acceptanceState: authoritative?.decision.state ?? 'PENDING',
+    requiredGates: authoritative ? [...new Set([...authoritative.decision.requiredGates.verification, ...authoritative.decision.requiredGates.reviewers, ...authoritative.decision.requiredGates.controlDomains, ...authoritative.decision.requiredGates.humanApprovals])] : [],
+    completedGates: authoritative?.decision.state === 'ACCEPTED' ? [...new Set([...authoritative.decision.requiredGates.verification, ...authoritative.decision.requiredGates.reviewers, ...authoritative.decision.requiredGates.controlDomains, ...authoritative.decision.requiredGates.humanApprovals])] : [],
     configurationReadiness
   };
   return { legacy: false, enforced: true, orchestration: state.orchestration };
