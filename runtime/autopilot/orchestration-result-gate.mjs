@@ -3,7 +3,7 @@ import { loadCurrentRunState } from '../orchestration/orchestration-run.mjs';
 import { contractEvaluationFingerprint, loadRunEvaluation } from '../orchestration/evidence-store.mjs';
 import { decideAcceptance } from '../orchestration/acceptance-engine.mjs';
 import { evaluateReleaseGate } from '../orchestration/release-gate.mjs';
-import { resolveHostTrustPolicyFromEnvironment } from '../orchestration/execution-authority.mjs';
+import { resolveAssuranceContext } from '../orchestration/assurance-context.mjs';
 import { loadConfigurationRegistry, evaluateConfigurationReadiness } from '../orchestration/configuration-readiness.mjs';
 
 export class AutopilotOrchestrationGateError extends Error {
@@ -23,6 +23,10 @@ function requiredString(value, label) {
 }
 
 const protectedStages = new Set(['VERIFY', 'REVIEW', 'RELEASE', 'COMPLETE']);
+
+export function isReleaseApplicable(contract) {
+  return contract?.approvalPolicy?.releaseApplicability !== 'non-release';
+}
 
 function persistedDecision(state, binding, rootDir, options = {}) {
   const { activeContractId, activeRunId, sourceFingerprint } = binding;
@@ -63,14 +67,21 @@ function persistedDecision(state, binding, rootDir, options = {}) {
   if (['BLOCKED', 'WAITING_FOR_USER'].includes(configurationReadiness.state)) {
     throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete while configuration readiness gate is ' + configurationReadiness.state);
   }
-  const effectiveTrustPolicy = options.executionTrustPolicy ?? resolveHostTrustPolicyFromEnvironment();
+  const assuranceCtx = resolveAssuranceContext({
+    rootDir,
+    explicit: {
+      executionTrustPolicy: options.executionTrustPolicy ?? null,
+      expectedGitState: options.expectedGitState ?? null,
+      releaseAuthorization: options.releaseAuthorization ?? options.releaseGateInput ?? null,
+    },
+  });
   const decision = decideAcceptance({
     contract, verification: input.verification, reviews: input.reviews,
     controlManifests: input.controlManifests, approvals: input.approvals,
     architectureDrift: input.architectureDrift, configurationReadiness,
     executionReceipts: input.executionReceipts ?? [],
-    executionTrustPolicy: effectiveTrustPolicy,
-    expectedGitState: options.expectedGitState ?? null,
+    executionTrustPolicy: assuranceCtx.executionTrustPolicy,
+    expectedGitState: assuranceCtx.expectedGitState,
     rootDir,
   });
   if (decision.verificationVerdict !== 'PASS' || decision.blockers.length ||
@@ -93,22 +104,24 @@ function persistedDecision(state, binding, rootDir, options = {}) {
   if (state.currentStage !== 'VERIFY' && decision.state !== 'ACCEPTED') {
     throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete without recomputed acceptance');
   }
-  const releaseApplicable = contract.approvalPolicy?.releaseApplicability !== 'non-release';
+  const releaseApplicable = isReleaseApplicable(contract);
   if (state.currentStage === 'RELEASE' && releaseApplicable) {
-    if (!options.releaseGateInput) {
+    if (!assuranceCtx.releaseAuthorization) {
       throw new AutopilotOrchestrationGateError('RELEASE stage cannot complete without independently recomputed release authorization');
     }
     const releaseGate = evaluateReleaseGate({
-      ...options.releaseGateInput,
+      ...assuranceCtx.releaseAuthorization,
+      candidateCommitSha: assuranceCtx.expectedGitState?.commitSha ?? assuranceCtx.releaseAuthorization.candidateCommitSha,
+      candidateTreeSha: assuranceCtx.expectedGitState?.treeSha ?? assuranceCtx.releaseAuthorization.candidateTreeSha,
       acceptanceState: decision.state,
     });
     if (releaseGate.verdict !== 'AUTHORIZED') {
       throw new AutopilotOrchestrationGateError('RELEASE stage blocked: release authorization verdict is ' + releaseGate.verdict);
     }
   }
-  if (state.currentStage === 'COMPLETE' && releaseApplicable && options.enforceReleaseBeforeComplete !== false) {
+  if (state.currentStage === 'COMPLETE' && releaseApplicable) {
     const completed = Array.isArray(state.completedStages) ? state.completedStages : [];
-    if (contract.approvalPolicy?.releaseApplicability === 'release-bound' && !completed.includes('RELEASE')) {
+    if (!completed.includes('RELEASE')) {
       throw new AutopilotOrchestrationGateError('COMPLETE stage cannot bypass RELEASE for release-bound workflows');
     }
   }

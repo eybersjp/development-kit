@@ -176,6 +176,7 @@ export * from './policy-guard.mjs';
 export * from './ci-verification-matrix.mjs';
 export * from './release-gate.mjs';
 export * from './evidence-certificate.mjs';
+export * from './assurance-context.mjs';
 export * from './reconciliation.mjs';
 export * from './plan-validator.mjs';
 export * from './authority-graph.mjs';

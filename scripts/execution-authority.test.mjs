@@ -249,6 +249,7 @@ test('EA-04 positive end-to-end: broker -> authority transport -> evaluateRun ->
       assuranceVersion: 1,
       projectId: 'DKF',
       currentStage: 'COMPLETE',
+      completedStages: ['UNDERSTAND', 'DEFINE', 'DESIGN', 'PLAN', 'IMPLEMENT', 'VERIFY', 'REVIEW', 'SIMPLIFY', 'RELEASE'],
       orchestration: {
         activeContractId: ctx.contract.contractId,
         activeRunId: ctx.run.runId,
@@ -427,6 +428,7 @@ test('EA-04 adversarial: missing trust policy, tampered receipt, wrong tree, wro
       assuranceVersion: 1,
       projectId: 'DKF',
       currentStage: 'COMPLETE',
+      completedStages: ['UNDERSTAND', 'DEFINE', 'DESIGN', 'PLAN', 'IMPLEMENT', 'VERIFY', 'REVIEW', 'SIMPLIFY', 'RELEASE'],
       orchestration: {
         activeContractId: ctx.contract.contractId,
         activeRunId: ctx.run.runId,

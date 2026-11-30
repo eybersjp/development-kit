@@ -294,6 +294,9 @@ export function decideAcceptance({
   // cannot satisfy executionEvidencePolicy; only receipts verified against an
   // independently controlled trust policy and durable challenge ledger may pass.
   const execPolicy = contract.approvalPolicy?.executionEvidencePolicy;
+  if (contract.approvalPolicy?.requireAuthenticatedExecution === true && (execPolicy === undefined || execPolicy === null)) {
+    blockers.push({ code: 'MISSING_EXECUTION_EVIDENCE_POLICY' });
+  }
   if (execPolicy !== undefined && execPolicy !== null) {
     const idRe = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
     const repoRe = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;

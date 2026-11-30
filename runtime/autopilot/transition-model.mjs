@@ -402,7 +402,7 @@ export function beginActionState(state, actionId) {
   return state;
 }
 
-export function recordResultState(state, result, rootDir = process.cwd()) {
+export function recordResultState(state, result, rootDir = process.cwd(), runtimeContext = {}) {
   if (state.workflowStatus === 'paused') {
     throw new Error('Workflow is paused');
   }
@@ -429,7 +429,7 @@ export function recordResultState(state, result, rootDir = process.cwd()) {
     return state;
   }
 
-  enforceAutopilotOrchestrationGate(state, result, rootDir);
+  enforceAutopilotOrchestrationGate(state, result, rootDir, runtimeContext);
 
   if (result.status === 'completed') {
     state.completedStages.push(state.currentStage);
