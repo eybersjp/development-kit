@@ -22,6 +22,7 @@ export const CANONICAL_STAGES = [
   'VERIFY',
   'REVIEW',
   'SIMPLIFY',
+  'RELEASE',
   'COMPLETE'
 ];
 
@@ -34,6 +35,7 @@ export const STAGE_COMMAND_MAP = {
   VERIFY: { command: '/dk-test', agent: 'test-engineer' },
   REVIEW: { command: '/dk-review', agent: 'code-reviewer' },
   SIMPLIFY: { command: '/dk-simplify', agent: 'simplicity-reviewer' },
+  RELEASE: { command: '/dk-ship', agent: 'development-conductor' },
   COMPLETE: { command: '/dk-ship', agent: 'development-conductor' }
 };
 

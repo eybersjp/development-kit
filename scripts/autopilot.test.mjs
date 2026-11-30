@@ -402,16 +402,17 @@ test('19. Artifact Staleness Fingerprinting & Downstream Invalidation', () => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test('20. Full 9-Stage Lifecycle Progression End-to-End', () => {
+test('20. Full 10-Stage Lifecycle Progression End-to-End (including RELEASE)', () => {
   const tmpDir = createTempDir();
   let state = createInitialState({ autonomy: 'guided-autopilot' }, tmpDir);
-  const stages = ['UNDERSTAND', 'DEFINE', 'DESIGN', 'PLAN', 'IMPLEMENT', 'VERIFY', 'REVIEW', 'SIMPLIFY', 'COMPLETE'];
+  const stages = ['UNDERSTAND', 'DEFINE', 'DESIGN', 'PLAN', 'IMPLEMENT', 'VERIFY', 'REVIEW', 'SIMPLIFY', 'RELEASE', 'COMPLETE'];
   fs.writeFileSync(path.join(tmpDir, 'spec.md'), '# Spec\nRequired behavior.\n');
   const { contract, run } = prepareTaskRun({
     rootDir: tmpDir, projectId: state.projectId, runId: 'run-positive',
     task: { id: 'TASK-POSITIVE', status: 'approved', objective: 'Verify lifecycle', risk: { level: 0 },
       acceptanceCriteria: [{ id: 'AC-POSITIVE', statement: 'Required behavior passes tests', verificationType: ['test'] }],
-      requiredVerification: ['tests'] },
+      requiredVerification: ['tests'],
+      approvalPolicy: { releaseApplicability: 'non-release' } },
     authoritativeSources: [{ path: 'spec.md', kind: 'specification', authority: 'required' }],
     capabilities: { fileRead: true, fileWrite: true, shell: true, git: true, freshContext: true },
   });
@@ -435,12 +436,65 @@ test('20. Full 9-Stage Lifecycle Progression End-to-End', () => {
       status: 'completed'
     };
 
-    if (['VERIFY', 'REVIEW', 'SIMPLIFY', 'COMPLETE'].includes(state.currentStage)) result.orchestration = binding;
+    if (['VERIFY', 'REVIEW', 'SIMPLIFY', 'RELEASE', 'COMPLETE'].includes(state.currentStage)) result.orchestration = binding;
     state = recordResultState(state, result, tmpDir);
   }
 
   assert.equal(state.workflowStatus, 'completed');
-  assert.equal(state.completedStages.length, 9);
+  assert.equal(state.completedStages.length, 10);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('20b. RB-01 RELEASE blocks without release authorization and COMPLETE cannot bypass RELEASE', () => {
+  const tmpDir = createTempDir();
+  let state = createInitialState({ autonomy: 'guided-autopilot' }, tmpDir);
+  fs.writeFileSync(path.join(tmpDir, 'spec.md'), '# Spec\nRelease-bound behavior.\n');
+  const { contract, run } = prepareTaskRun({
+    rootDir: tmpDir, projectId: state.projectId, runId: 'run-release-bound',
+    task: { id: 'TASK-REL', status: 'approved', objective: 'Verify RELEASE gate', risk: { level: 0 },
+      acceptanceCriteria: [{ id: 'AC-REL', statement: 'Passes tests', verificationType: ['test'] }],
+      requiredVerification: ['tests'],
+      approvalPolicy: { releaseApplicability: 'release-bound' } },
+    authoritativeSources: [{ path: 'spec.md', kind: 'specification', authority: 'required' }],
+    capabilities: { fileRead: true, fileWrite: true, shell: true, git: true, freshContext: true },
+  });
+  const verification = createVerificationRecord({
+    contract, runId: run.runId, role: 'spec-verifier', sourceFingerprint: contract.sourceFingerprint,
+    criteria: [{ id: 'AC-REL', status: 'PASS', evidence: [{ type: 'test', id: 'rel-tests' }] }],
+  });
+  evaluateRun({ run, contract, verification, rootDir: tmpDir });
+  const binding = { activeContractId: contract.contractId, activeRunId: run.runId, sourceFingerprint: contract.sourceFingerprint };
+
+  // Attempting to complete RELEASE without releaseGateInput must fail closed
+  state.currentStage = 'RELEASE';
+  state.completedStages = ['UNDERSTAND', 'DEFINE', 'DESIGN', 'PLAN', 'IMPLEMENT', 'VERIFY', 'REVIEW', 'SIMPLIFY'];
+  const relAction = calculateNextAction(state);
+  state.activeAction = relAction;
+  assert.throws(
+    () => recordResultState(state, {
+      workflowId: state.workflowId,
+      stateRevision: state.stateRevision,
+      actionId: relAction.actionId,
+      status: 'completed',
+      orchestration: binding,
+    }, tmpDir),
+    /RELEASE stage cannot complete without independently recomputed release authorization/,
+  );
+
+  // Attempting to complete COMPLETE without RELEASE in completedStages must fail closed
+  state.currentStage = 'COMPLETE';
+  const compAction = calculateNextAction(state);
+  state.activeAction = compAction;
+  assert.throws(
+    () => recordResultState(state, {
+      workflowId: state.workflowId,
+      stateRevision: state.stateRevision,
+      actionId: compAction.actionId,
+      status: 'completed',
+      orchestration: binding,
+    }, tmpDir),
+    /COMPLETE stage cannot bypass RELEASE/,
+  );
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
