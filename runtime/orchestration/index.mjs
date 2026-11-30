@@ -171,6 +171,7 @@ export * from './execution-challenge-ledger.mjs';
 export * from './github-ci-authority.mjs';
 export * from './github-attestation-authority.mjs';
 export * from './execution-authority.mjs';
+export * from './definition-of-done.mjs';
 export * from './reconciliation.mjs';
 export * from './plan-validator.mjs';
 export * from './authority-graph.mjs';
