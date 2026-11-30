@@ -1,0 +1,68 @@
+import { verifyEvidenceCertificate } from '../orchestration/evidence-certificate.mjs';
+
+export function buildCrossRepositoryAssuranceView({ repositories = [] } = {}) {
+  if (!Array.isArray(repositories)) {
+    throw new Error('repositories must be an array');
+  }
+
+  const entries = [];
+  let totalBlockers = 0;
+  let authorizedCount = 0;
+
+  for (const repo of repositories) {
+    const repoId = typeof repo?.repository === 'string' ? repo.repository : 'unknown';
+    const blockers = [];
+    let verified = false;
+    let verdict = 'BLOCKED';
+    let certificateSha256 = null;
+
+    if (!repo?.certificate) {
+      blockers.push({ code: 'MISSING_EVIDENCE_CERTIFICATE', repository: repoId });
+    } else {
+      try {
+        const res = verifyEvidenceCertificate(repo.certificate, {
+          expectedCommitSha: repo.expectedCommitSha ?? null,
+          expectedTreeSha: repo.expectedTreeSha ?? null,
+        });
+        verified = res.valid;
+        certificateSha256 = res.certificateSha256;
+        for (const b of repo.certificate.blockers ?? []) {
+          blockers.push({ ...b, repository: repoId });
+        }
+        if (repo.certificate.acceptanceState !== 'ACCEPTED') {
+          blockers.push({ code: 'ACCEPTANCE_NOT_ACCEPTED', repository: repoId });
+        }
+        if (!repo.certificate.ciPassed) {
+          blockers.push({ code: 'ORDERED_CI_NOT_PASSED', repository: repoId });
+        }
+        verdict = blockers.length === 0 && repo.certificate.releaseVerdict === 'AUTHORIZED'
+          ? 'AUTHORIZED'
+          : 'BLOCKED';
+      } catch (err) {
+        blockers.push({ code: 'INVALID_EVIDENCE_CERTIFICATE', repository: repoId, reason: err.message });
+      }
+    }
+
+    totalBlockers += blockers.length;
+    if (verdict === 'AUTHORIZED') authorizedCount += 1;
+
+    entries.push(Object.freeze({
+      repository: repoId,
+      verified,
+      verdict,
+      certificateSha256,
+      blockerCount: blockers.length,
+      blockers: Object.freeze(blockers),
+    }));
+  }
+
+  return Object.freeze({
+    schemaVersion: '1.0.0',
+    totalRepositories: entries.length,
+    authorizedRepositories: authorizedCount,
+    blockedRepositories: entries.length - authorizedCount,
+    totalBlockers,
+    overallVerdict: entries.length > 0 && authorizedCount === entries.length ? 'AUTHORIZED' : 'BLOCKED',
+    repositories: Object.freeze(entries),
+  });
+}
