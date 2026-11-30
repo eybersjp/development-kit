@@ -14,7 +14,7 @@ Preserve existing Development Contracts, nine-stage lifecycle, acceptance engine
 | EA-05 | Stack-aware Definition of Done, requirement-to-test mapping and applicable independent roles | Implemented & wired into acceptance-engine; Codex review defects remediated; ordered CI pending |
 | EA-06 | Protect tests, CI, requirement policy and approval boundaries from unauthorized weakening | Implemented (`runtime/orchestration/policy-guard.mjs`); local tests pass; CI pending |
 | EA-07 | Clean Linux then Windows CI, coverage, security, mutation, browser/API/database checks as applicable | Implemented (`runtime/orchestration/ci-verification-matrix.mjs`); local tests pass; CI pending |
-| EA-08 | Staging smoke, production configuration, rollback and release gate | Outstanding |
+| EA-08 | Staging smoke, production configuration, rollback and release gate | Implemented (`runtime/orchestration/release-gate.mjs`); local tests pass; CI pending |
 | EA-09 | Machine-readable and human-readable evidence certificate, commit-bound and reproducible | Outstanding |
 | EA-10 | Extend existing Control Center with evidence-backed blockers and cross-repository assurance | Outstanding |
 | EA-11 | Antigravity integration and actual installed-host enforcement verification | Outstanding |
