@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { evaluateReleaseGate } from '../runtime/orchestration/release-gate.mjs';
 import { evaluateOrderedCiMatrix } from '../runtime/orchestration/ci-verification-matrix.mjs';
 import { verifyAuthenticatedEvidenceCertificate } from '../runtime/orchestration/evidence-certificate.mjs';
+import { loadExecutionTrustPolicy } from '../runtime/orchestration/execution-authority.mjs';
 
 export function measureGitCandidate(cwd = process.cwd()) {
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' });
@@ -48,6 +49,17 @@ export function verifyReleaseAuthorizationFile({
     expectedTreeSha: measured.treeSha,
   });
 
+  // Bind release decision directly to the cryptographically verified certificate;
+  // unsigned JSON fields cannot override or contradict the signed certificate.
+  const signedCert = raw.signedCertificate.certificate;
+  if (signedCert.acceptanceState !== 'ACCEPTED' || signedCert.ciPassed !== true
+      || signedCert.releaseVerdict !== 'AUTHORIZED' || (signedCert.blockers?.length ?? 0) > 0) {
+    throw new Error('Signed evidence certificate does not authorize release (acceptanceState/ciPassed/releaseVerdict/blockers)');
+  }
+  if (raw.acceptanceState !== signedCert.acceptanceState) {
+    throw new Error('Release evidence acceptanceState contradicts signed certificate');
+  }
+
   // Mandatory ordered CI matrix recomputation — never trust caller-supplied ciMatrix.passed.
   if (!raw.ciMatrixInput) {
     throw new Error('Authoritative ciMatrixInput is mandatory for release authorization');
@@ -80,8 +92,17 @@ export function verifyReleaseAuthorizationFile({
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('verify-release-authorization.mjs')) {
   const idx = process.argv.indexOf('--evidence');
   const evidencePath = idx >= 0 ? process.argv[idx + 1] : process.env.DKF_RELEASE_EVIDENCE_PATH;
+  const tpIdx = process.argv.indexOf('--trust-policy');
+  const trustPolicyPath = tpIdx >= 0 ? process.argv[tpIdx + 1] : process.env.DKF_EXECUTION_TRUST_POLICY_PATH;
   try {
-    const gate = verifyReleaseAuthorizationFile({ evidencePath });
+    let authority = null;
+    if (trustPolicyPath && evidencePath && fs.existsSync(path.resolve(process.cwd(), evidencePath))) {
+      const trustPolicy = loadExecutionTrustPolicy({ policyPath: trustPolicyPath });
+      const raw = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), evidencePath), 'utf8'));
+      const authorityId = raw?.signedCertificate?.authorityId;
+      authority = authorityId ? trustPolicy.authorities.get(authorityId) ?? null : null;
+    }
+    const gate = verifyReleaseAuthorizationFile({ evidencePath, authority });
     process.stdout.write(JSON.stringify(gate, null, 2) + '\n');
   } catch (err) {
     process.stderr.write(`Release authorization failed: ${err.message}\n`);
