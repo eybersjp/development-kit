@@ -9,8 +9,10 @@ import {
   evaluateCommandSafety,
   fingerprintCommand,
 } from './execution-safety.mjs';
-import { validateDevelopmentContract } from './development-contract.mjs';
-import { getRunDirectory } from './evidence-store.mjs';
+import { validateDevelopmentContract, loadDevelopmentContract, canonicalJson, checkContractStaleness } from './development-contract.mjs';
+import { getRunDirectory, contractEvaluationFingerprint } from './evidence-store.mjs';
+import { loadCurrentRunState } from './orchestration-run.mjs';
+import { digestExecutionOutput } from './execution-receipt.mjs';
 
 export const OPERATION_CLASSES = Object.freeze([
   'shell',
@@ -156,6 +158,61 @@ export class ExecutionBroker {
     this.approvals.push(structuredClone(approval));
   }
 
+  // A request is a proposal for an external authority, never execution evidence.
+  // The authority must independently load its approved policy, measure the
+  // tested tree, and issue a challenge. Neither the agent nor this broker
+  // may select a signing key, assert approval, or upgrade the result's trust.
+  prepareVerificationExecution({ criterionId, verificationClass, command, environment, commitSha, treeSha } = {}) {
+    if (!this.runId) throw new ExecutionBrokerError('Independent verification requires an active persisted run');
+    const contract = loadDevelopmentContract(this.contract.contractId, this.rootDir);
+    const run = loadCurrentRunState(this.contract.contractId, this.runId, this.rootDir);
+    if (!contract || !run || canonicalJson(contract) !== canonicalJson(this.contract) ||
+        run.contractId !== contract.contractId || run.runId !== this.runId ||
+        run.taskId !== contract.taskId || run.sourceFingerprint !== contract.sourceFingerprint) {
+      throw new ExecutionBrokerError('Independent verification requires matching persisted contract and run');
+    }
+    if (checkContractStaleness(contract, this.rootDir).stale) throw new ExecutionBrokerError('Independent verification contract is stale');
+    if (['ACCEPTED','BLOCKED'].includes(run.state)) throw new ExecutionBrokerError('Independent verification requires a non-final run');
+    const policy = contract.approvalPolicy?.executionEvidencePolicy;
+    const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+    const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+    if (!policy || policy.schemaVersion !== '1.0.0' || policy.required !== true ||
+        typeof policy.authorityId !== 'string' || !id.test(policy.authorityId) ||
+        typeof policy.repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(policy.repository) ||
+        !Array.isArray(policy.commands) || policy.commands.length === 0) {
+      throw new ExecutionBrokerError('Independent execution policy is missing or invalid');
+    }
+    const criterion = contract.acceptanceCriteria.find(item => item.id === criterionId);
+    if (!criterion || criterion.requiredEvidence === false ||
+        typeof verificationClass !== 'string' || !criterion.verificationType.includes(verificationClass) ||
+        typeof environment !== 'string' || !id.test(environment) ||
+        typeof command !== 'string' || !command || command !== command.trim() || /[\x00-\x1f\x7f]/.test(command) ||
+        typeof commitSha !== 'string' || !sha.test(commitSha) ||
+        typeof treeSha !== 'string' || !sha.test(treeSha) || commitSha.length !== treeSha.length) {
+      throw new ExecutionBrokerError('Invalid independent verification request bindings');
+    }
+    const matches = policy.commands.filter(item => item && item.criterionId === criterionId &&
+      item.verificationClass === verificationClass && item.command === command && item.environment === environment);
+    if (matches.length !== 1) throw new ExecutionBrokerError('Verification command is not uniquely approved by the contract');
+    const evaluation = this.evaluate({ command });
+    if (evaluation.decision !== DECISIONS.ALLOW || !evaluation.mediationSupported ||
+        evaluation.destructive || evaluation.remoteMutation ||
+        ![BLAST_RADIUS.NONE, BLAST_RADIUS.PROJECT].includes(evaluation.blastRadius)) {
+      throw new ExecutionBrokerError('Independent verification command blocked by execution safety policy', { evaluation });
+    }
+    // Use exact UTF-8 command bytes for execution provenance, not the legacy
+    // safety fingerprint (which normalizes whitespace).
+    return Object.freeze({
+      schemaVersion: '1.0.0', kind: 'independent-execution-request',
+      executionReceiptAuthenticated: false, authorityId: policy.authorityId,
+      repository: policy.repository, contractId: contract.contractId, runId: run.runId,
+      contractFingerprint: contractEvaluationFingerprint(contract), runRevision: run.stateRevision,
+      criterionId, requirementId: criterion.requirementId ?? null,
+      verificationClass, command, commandFingerprint: digestExecutionOutput(command),
+      commitSha, treeSha, environment,
+    });
+  }
+
   execute({ command, spawnOptions = {}, approval = null, requireGuaranteedMediation = true } = {}) {
     const evaluation = this.evaluate({ command, approval });
 
@@ -213,6 +270,7 @@ export class ExecutionBroker {
     const logEntry = {
       evaluation,
       executed: true,
+      executionReceiptAuthenticated: false,
       exitCode: spawnResult.status ?? 1,
       stdout: spawnResult.stdout ?? '',
       stderr: spawnResult.stderr ?? '',
@@ -224,6 +282,7 @@ export class ExecutionBroker {
 
     return {
       success: spawnResult.status === 0,
+      executionReceiptAuthenticated: false,
       exitCode: spawnResult.status ?? 1,
       stdout: spawnResult.stdout ?? '',
       stderr: spawnResult.stderr ?? '',
