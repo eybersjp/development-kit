@@ -84,6 +84,14 @@ test('orchestration run persists append-only current state and resumes latest re
     }],
   });
 
+  assert.throws(() => evaluateRun({
+    run, contract, verification: { ...verification, runId: 'different-run' }, rootDir,
+  }), /Verification run does not match/);
+  assert.throws(() => evaluateRun({
+    run: { ...run, taskId: 'different-task' }, contract, verification, rootDir,
+  }), /Orchestration run does not match/);
+  assert.equal(loadCurrentRunState(contract.contractId, run.runId, rootDir).stateRevision, 1);
+
   const evaluated = evaluateRun({ run, contract, verification, rootDir });
   assert.equal(evaluated.acceptance.state, 'ACCEPTED');
   assert.equal(evaluated.run.state, 'ACCEPTED');

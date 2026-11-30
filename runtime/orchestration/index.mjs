@@ -72,6 +72,13 @@ export function createRoleContext({ contract, role, rootDir = process.cwd(), rep
 }
 
 export function evaluateRun({ run, contract, verification, reviews, controlManifests, approvals, architectureDrift, rootDir = process.cwd() } = {}) {
+  if (run?.contractId !== contract?.contractId || run?.taskId !== contract?.taskId
+      || run?.sourceFingerprint !== contract?.sourceFingerprint) {
+    throw new Error('Orchestration run does not match Development Contract');
+  }
+  if (verification && verification.runId !== run.runId) {
+    throw new Error('Verification run does not match active orchestration run');
+  }
   const acceptance = decideAcceptance({
     contract,
     verification,

@@ -120,6 +120,26 @@ export function decideAcceptance({
     evidenceRunId = verification.runId;
     if (verification.contractId !== contract.contractId) blockers.push({ code: 'VERIFICATION_CONTRACT_MISMATCH' });
     if (verification.sourceFingerprint !== contract.sourceFingerprint) blockers.push({ code: 'VERIFICATION_SOURCE_MISMATCH' });
+    // A structurally valid record is not necessarily the approved contract's record.
+    // Bind every criterion and its evidence policy before allowing acceptance.
+    const expected = new Map(contract.acceptanceCriteria.map(c => [c.id, c]));
+    const observed = new Map(verification.criteria.map(c => [c.id, c]));
+    const types = values => [...new Set((values ?? []).map(normalizeVerificationRequirement))].sort();
+    for (const [id, criterion] of expected) {
+      const result = observed.get(id);
+      if (!result) {
+        blockers.push({ code: 'VERIFICATION_CRITERION_MISSING', criterionId: id });
+        continue;
+      }
+      if (result.statement.trim() !== criterion.statement.trim()
+          || (result.requiredEvidence !== false) !== (criterion.requiredEvidence !== false)
+          || JSON.stringify(types(result.verificationType)) !== JSON.stringify(types(criterion.verificationType))) {
+        blockers.push({ code: 'VERIFICATION_CRITERION_POLICY_MISMATCH', criterionId: id });
+      }
+    }
+    for (const id of observed.keys()) {
+      if (!expected.has(id)) blockers.push({ code: 'VERIFICATION_CRITERION_UNEXPECTED', criterionId: id });
+    }
     if (verification.verdict === 'FAIL') blockers.push({ code: 'VERIFICATION_FAILED' });
     if (verification.verdict === 'INCOMPLETE') pending.push({ code: 'VERIFICATION_INCOMPLETE' });
   }

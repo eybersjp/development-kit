@@ -1,0 +1,30 @@
+# Engineering Assurance Edition — v0.13.0 target
+
+Status: IN_PROGRESS. Baseline: 65240a5bca4f933d19bd089cad2414ab92775706 (package 0.12.1). No release authorized by this document.
+
+## Scope and traceability
+Preserve existing Development Contracts, nine-stage lifecycle, acceptance engine, evidence store, correction policy, gate profiles, execution broker, preview runtime, Control Center, and explicit consequential approvals. Introduce RELEASE verification before completion without invalidating existing persisted state. No paid services.
+
+| ID | Required outcome | Status |
+| --- | --- | --- |
+| EA-01 | Match complete verification criterion set and immutable evidence policy to approved contract | Implemented; CI pending |
+| EA-02 | Bind acceptance evaluation to active run and contract identity | Implemented; CI pending |
+| EA-03 | Prevent caller-authored completion using persisted, recomputed verification and acceptance; legacy migration fails closed | Outstanding |
+| EA-04 | Bind evidence to executed commands, results, tested tree and hashes; reject fabricated, failed, stale or replayed evidence | Outstanding |
+| EA-05 | Stack-aware Definition of Done, requirement-to-test mapping and applicable independent roles | Outstanding |
+| EA-06 | Protect tests, CI, requirement policy and approval boundaries from unauthorized weakening | Outstanding |
+| EA-07 | Clean Linux then Windows CI, coverage, security, mutation, browser/API/database checks as applicable | Outstanding |
+| EA-08 | Staging smoke, production configuration, rollback and release gate | Outstanding |
+| EA-09 | Machine-readable and human-readable evidence certificate, commit-bound and reproducible | Outstanding |
+| EA-10 | Extend existing Control Center with evidence-backed blockers and cross-repository assurance | Outstanding |
+| EA-11 | Antigravity integration and actual installed-host enforcement verification | Outstanding |
+| EA-12 | Adversarial defective application fixtures, full regression, consumer package, docs and version consistency | Outstanding |
+
+## Initial source findings
+Acceptance validates record shape and computed verdict, but did not bind complete criterion IDs, statements and evidence policy to the original contract. evaluateRun did not bind supplied verification run ID to the run being updated. Autopilot orchestration-result-gate currently accepts caller-supplied PASS/ACCEPTED strings and supports a legacy route without an active contract. Evidence trust inference currently uses caller-supplied type/flags; this is not execution provenance. Verification aliases collapse unit/integration/regression into generic test; distinguish required classes without breaking legacy contracts. Main branch reported unprotected. Existing CI runs Ubuntu and Windows in parallel; preserve checks while ordering new release gates.
+
+## Acceptance and safeguards
+All mandatory outcomes must have passing tests on the exact candidate revision. No skipped mandatory checks, unexplained scope omissions, fabricated results, or production release while blockers remain. Review test/CI modifications separately. Require explicit approved exceptions; use no paid dependencies. A local JSON hash alone is not a trust boundary: prefer protected CI and externally authenticated execution provenance. Maintain legacy compatibility only through explicit migration, never silent downgrade. Continue using existing bounded correction engine. Proposed targets: 100% required criteria and critical journeys verified, 80% general line and 90% critical branch coverage where meaningful, zero unresolved critical/high release blockers. Do not mistake coverage for correctness.
+
+## Verification for first increment
+Existing orchestration-core and orchestration-run-resume suites contain new adversarial cases. Run npm run release:validate and existing consumer smoke on both operating systems. No pass is claimed until actual CI results are available.

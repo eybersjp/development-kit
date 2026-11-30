@@ -293,3 +293,40 @@ test('Core orchestration schemas are present and valid JSON', () => {
     assert.ok(schema.title);
   }
 });
+
+test('Engineering assurance rejects incomplete or altered verification criterion policy', (t) => {
+  const rootDir = tempProject(t);
+  const contract = createPolicyBoundDevelopmentContract({
+    rootDir,
+    task: task({ acceptanceCriteria: [
+      ...task().acceptanceCriteria,
+      { id: 'AC-CORE-002', statement: 'Additional required behaviour', source: 'REQ-1', verificationType: ['test'], requiredEvidence: true },
+    ] }),
+    authoritativeSources: sources(),
+  });
+  const verifier = buildContextPackage({ contract, role: 'spec-reviewer', rootDir });
+  const verification = verifyFromContext({
+    contextPackage: verifier, runId: 'run-assurance',
+    criteria: [...passCriteria(), { id: 'AC-CORE-002', status: 'PASS', evidence: [{ type: 'test', id: 'second-test' }] }],
+  });
+  const review = createReviewResult({
+    contract, runId: 'run-assurance', role: 'code-reviewer',
+    sourceFingerprint: contract.sourceFingerprint, findings: [],
+  });
+  const evaluate = record => decideAcceptance({ contract, verification: record, reviews: [review], rootDir });
+  assert.equal(evaluate(verification).state, 'ACCEPTED');
+  const cases = [
+    [v => v.criteria.pop(), 'VERIFICATION_CRITERION_MISSING'],
+    [v => { v.criteria[1].id = 'AC-UNKNOWN'; }, 'VERIFICATION_CRITERION_UNEXPECTED'],
+    [v => { v.criteria[1].statement = 'Weaker requirement'; }, 'VERIFICATION_CRITERION_POLICY_MISMATCH'],
+    [v => { v.criteria[1].requiredEvidence = false; v.criteria[1].evidence = []; v.criteria[1].verificationType = []; }, 'VERIFICATION_CRITERION_POLICY_MISMATCH'],
+    [v => { v.criteria[1].verificationType = []; }, 'VERIFICATION_CRITERION_POLICY_MISMATCH'],
+  ];
+  for (const [mutate, code] of cases) {
+    const forged = structuredClone(verification);
+    mutate(forged);
+    const result = evaluate(forged);
+    assert.equal(result.state, 'BLOCKED', code);
+    assert.ok(result.blockers.some(b => b.code === code), code);
+  }
+});
