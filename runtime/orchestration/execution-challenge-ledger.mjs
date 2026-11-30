@@ -1,0 +1,134 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomBytes, createPublicKey } from 'node:crypto';
+import { ExecutionReceiptError, digestExecutionOutput, executionReceiptSigningBytes, verifyExecutionReceipt } from './execution-receipt.mjs';
+
+// The authority service must supply a dedicated, durable directory outside the
+// implementation agent's write permissions. A workspace-local ledger cannot
+// defend against an actor who can delete, replace or roll back its files.
+const bindingFields = Object.freeze([
+  'repository','contractId','runId','criterionId','requirementId','verificationClass',
+  'commandFingerprint','commitSha','treeSha','environment',
+]);
+const noncePattern = /^[a-f0-9]{64}$/;
+const maxLifetimeMs = 86400000;
+
+function fail(message) { throw new ExecutionReceiptError(message); }
+function validTime(now) {
+  if (!Number.isSafeInteger(now) || now < 0 || now > 8640000000000000 - maxLifetimeMs) fail('Invalid authority clock');
+}
+function keyFingerprint(authority) {
+  if (!authority || typeof authority.id !== 'string' || !authority.publicKey) fail('Trusted authority is required');
+  let key;
+  try { key = createPublicKey(authority.publicKey); } catch { fail('Invalid trusted authority key'); }
+  if (key.asymmetricKeyType !== 'ed25519') fail('Unsupported trusted authority key');
+  return digestExecutionOutput(key.export({ type: 'spki', format: 'der' }));
+}
+function validateNonce(nonce) {
+  if (typeof nonce !== 'string' || !noncePattern.test(nonce)) fail('Invalid execution challenge');
+}
+function readRecord(file, label) {
+  try {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.isSymbolicLink()) fail('Invalid ' + label);
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') fail('Missing ' + label);
+    fail('Unreadable or malformed ' + label);
+  }
+}
+
+// Exclusive creation is the linearization point. A partial record after a crash
+// is intentionally NOT reclaimed: the affected execution remains blocked.
+function reserve(file, value, duplicateMessage) {
+  let fd;
+  try { fd = fs.openSync(file, 'wx', 0o600); }
+  catch (err) {
+    if (err.code === 'EEXIST') fail(duplicateMessage);
+    throw err;
+  }
+  try {
+    fs.writeFileSync(fd, JSON.stringify(value) + '\n', 'utf8');
+    fs.fsyncSync(fd);
+  } finally { fs.closeSync(fd); }
+  // On POSIX also sync directory metadata. Windows does not support opening
+  // directories with the same fsync API; process restart is covered, but power
+  // loss and hostile rollback require the external durable authority backend.
+  if (process.platform !== 'win32') {
+    const dirFd = fs.openSync(path.dirname(file), 'r');
+    try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+  }
+}
+function directory(root, name) {
+  const dir = path.join(root, name);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) fail('Invalid authority ledger directory');
+  return dir;
+}
+
+export class ExecutionChallengeLedger {
+  #root;
+  #issued;
+  #consumed;
+  #executions;
+  constructor({ authorityDirectory } = {}) {
+    if (typeof authorityDirectory !== 'string' || !path.isAbsolute(authorityDirectory)) fail('Explicit absolute authority ledger directory required');
+    // Do not create a new root implicitly: missing authority storage must
+    // not silently look like a fresh ledger after a deployment or restart.
+    const stat = fs.lstatSync(authorityDirectory);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) fail('Invalid authority ledger root');
+    this.#root = fs.realpathSync(authorityDirectory);
+    this.#issued = directory(this.#root, 'issued');
+    this.#consumed = directory(this.#root, 'consumed');
+    this.#executions = directory(this.#root, 'executions');
+  }
+
+  issue({ bindings, authority, ttlMs = 300000, now = Date.now() } = {}) {
+    validTime(now);
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > maxLifetimeMs) fail('Invalid execution challenge lifetime');
+    if (!bindings || !bindingFields.every(key => Object.hasOwn(bindings, key))) fail('Complete trusted execution bindings required');
+    const fingerprint = keyFingerprint(authority);
+    const challenge = randomBytes(32).toString('hex');
+    const expected = {
+      ...Object.fromEntries(bindingFields.map(key => [key, bindings[key]])),
+      authorityId: authority.id, challenge, notBefore: now, maxAgeMs: ttlMs,
+    };
+    const date = new Date(now).toISOString();
+    executionReceiptSigningBytes({
+      schemaVersion: '1.0.0', ...Object.fromEntries(bindingFields.map(key => [key, expected[key]])),
+      authorityId: authority.id, challenge, executionId: 'challenge-validation',
+      startedAt: date, completedAt: date, exitCode: 0,
+      stdoutSha256: digestExecutionOutput(''), stderrSha256: digestExecutionOutput(''),
+    });
+    const record = { schemaVersion: '1.0.0', expected, authorityKeyFingerprint: fingerprint, expiresAt: now + ttlMs };
+    reserve(path.join(this.#issued, challenge + '.json'), record, 'Execution challenge collision');
+    return structuredClone(record);
+  }
+
+  consume({ receipt, authority, stdout, stderr, now = Date.now() } = {}) {
+    validTime(now);
+    const nonce = receipt?.payload?.challenge;
+    validateNonce(nonce);
+    const issued = readRecord(path.join(this.#issued, nonce + '.json'), 'issued execution challenge');
+    if (issued?.schemaVersion !== '1.0.0' || issued.expected?.challenge !== nonce ||
+        !Number.isSafeInteger(issued.expiresAt) ||
+        issued.expiresAt !== issued.expected.notBefore + issued.expected.maxAgeMs ||
+        now >= issued.expiresAt) fail('Invalid or expired execution challenge');
+    if (issued.authorityKeyFingerprint !== keyFingerprint(authority)) fail('Execution authority key differs from issued challenge');
+    const result = verifyExecutionReceipt({ receipt, expected: issued.expected, authority, stdout, stderr, now });
+    // One authority execution identifier may be consumed only once, even if
+    // the signer issues a second receipt under a different challenge.
+    const executionKey = digestExecutionOutput(JSON.stringify([result.authorityId, result.executionId])).slice(7);
+    const record = {
+      schemaVersion: '1.0.0', challenge: nonce, authorityId: result.authorityId,
+      executionId: result.executionId, receiptSha256: result.receiptSha256,
+      consumedAt: now,
+    };
+    reserve(path.join(this.#consumed, nonce + '.json'), record, 'Execution challenge already consumed');
+    // Fail closed on crash between the two reservations: a challenge consumed
+    // without its execution reservation cannot yield an accepted result.
+    reserve(path.join(this.#executions, executionKey + '.json'), record, 'Execution identity already consumed');
+    return Object.freeze({ ...result, challenge: nonce, consumedAt: now });
+  }
+}
