@@ -22,6 +22,17 @@ function digestCertificateBody(body) {
     .digest('hex');
 }
 
+export function digestReleaseEvidence({ ownerApproval = null, stagingSmoke = null, productionConfig = null, rollbackPlan = null } = {}) {
+  return 'sha256:' + createHash('sha256')
+    .update('DKF-RELEASE-EVIDENCE-v1\n' + JSON.stringify(stableSort({
+      ownerApproval,
+      stagingSmoke,
+      productionConfig,
+      rollbackPlan,
+    })))
+    .digest('hex');
+}
+
 export function createEvidenceCertificate({
   repository,
   commitSha,
@@ -32,6 +43,7 @@ export function createEvidenceCertificate({
   ciMatrix = null,
   releaseGate = null,
   receipts = [],
+  releaseEvidence = null,
 } = {}) {
   if (!REPO_RE.test(repository ?? '')) throw new EvidenceCertificateError('Valid repository is required');
   if (!GIT_SHA.test(commitSha ?? '') || !GIT_SHA.test(treeSha ?? '')) {
@@ -72,6 +84,11 @@ export function createEvidenceCertificate({
       ...(ciMatrix?.blockers ?? []),
       ...(releaseGate?.blockers ?? []),
     ],
+    ...(releaseEvidence
+      ? { releaseEvidenceSha256: digestReleaseEvidence(releaseEvidence) }
+      : releaseGate?.releaseEvidenceSha256
+        ? { releaseEvidenceSha256: releaseGate.releaseEvidenceSha256 }
+        : {}),
   };
 
   return Object.freeze({

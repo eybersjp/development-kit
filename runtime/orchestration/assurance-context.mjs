@@ -10,10 +10,16 @@ export class AssuranceContextError extends Error {
   }
 }
 
-export function measureAuthoritativeGitState(rootDir = process.cwd()) {
+export function measureAuthoritativeGitState(rootDir = process.cwd(), { requireClean = false } = {}) {
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: rootDir, encoding: 'utf8' });
   const tree = spawnSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: rootDir, encoding: 'utf8' });
   if (commit.status !== 0 || tree.status !== 0) return null;
+  if (requireClean) {
+    const status = spawnSync('git', ['status', '--porcelain'], { cwd: rootDir, encoding: 'utf8' });
+    if (status.status !== 0 || status.stdout.trim() !== '') {
+      throw new AssuranceContextError('Dirty working tree: uncommitted changes detected');
+    }
+  }
   const commitSha = commit.stdout.trim();
   const treeSha = tree.stdout.trim();
   const gitRe = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;

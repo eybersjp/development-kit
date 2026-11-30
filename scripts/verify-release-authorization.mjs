@@ -4,7 +4,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { evaluateReleaseGate } from '../runtime/orchestration/release-gate.mjs';
 import { evaluateOrderedCiMatrix } from '../runtime/orchestration/ci-verification-matrix.mjs';
-import { verifyAuthenticatedEvidenceCertificate } from '../runtime/orchestration/evidence-certificate.mjs';
+import {
+  verifyAuthenticatedEvidenceCertificate,
+  digestReleaseEvidence,
+} from '../runtime/orchestration/evidence-certificate.mjs';
 import { loadExecutionTrustPolicy } from '../runtime/orchestration/execution-authority.mjs';
 
 export function measureGitCandidate(cwd = process.cwd()) {
@@ -58,6 +61,15 @@ export function verifyReleaseAuthorizationFile({
   }
   if (raw.acceptanceState !== signedCert.acceptanceState) {
     throw new Error('Release evidence acceptanceState contradicts signed certificate');
+  }
+  const actualReleaseEvidenceSha256 = digestReleaseEvidence({
+    ownerApproval: raw.ownerApproval ?? null,
+    stagingSmoke: raw.stagingSmoke ?? null,
+    productionConfig: raw.productionConfig ?? null,
+    rollbackPlan: raw.rollbackPlan ?? null,
+  });
+  if (!signedCert.releaseEvidenceSha256 || signedCert.releaseEvidenceSha256 !== actualReleaseEvidenceSha256) {
+    throw new Error('Release evidence (ownerApproval/stagingSmoke/productionConfig/rollbackPlan) is not cryptographically bound to signed certificate');
   }
 
   // Mandatory ordered CI matrix recomputation — never trust caller-supplied ciMatrix.passed.

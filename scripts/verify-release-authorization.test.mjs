@@ -41,6 +41,10 @@ test('verifyReleaseAuthorizationFile requires Ed25519 signedCertificate and ciMa
     );
 
     // Valid Ed25519-signed certificate + valid ciMatrixInput succeeds
+    const stagingSmoke = { status: 'PASS', commitSha, treeSha, environment: 'staging' };
+    const productionConfig = { ready: true, unresolvedReleaseRequirements: 0, secretsExposed: false };
+    const rollbackPlan = { verified: true, previousVersion: '0.12.1', procedure: 'revert', maxRollbackMinutes: 5 };
+    const ownerApproval = { approved: true, approverId: 'owner-jp', commitSha, treeSha };
     const cert = createEvidenceCertificate({
       repository: 'eybersjp/development-kit',
       commitSha,
@@ -50,6 +54,7 @@ test('verifyReleaseAuthorizationFile requires Ed25519 signedCertificate and ciMa
       acceptanceState: 'ACCEPTED',
       ciMatrix: { passed: true, blockers: [] },
       releaseGate: { verdict: 'AUTHORIZED', blockers: [] },
+      releaseEvidence: { ownerApproval, stagingSmoke, productionConfig, rollbackPlan },
     });
     const signedCertificate = signEvidenceCertificate({ certificate: cert, privateKey, authorityId: 'release-auth-1' });
     const validPath = path.join(dir, 'valid.json');
@@ -57,10 +62,10 @@ test('verifyReleaseAuthorizationFile requires Ed25519 signedCertificate and ciMa
       signedCertificate,
       acceptanceState: 'ACCEPTED',
       ciMatrixInput,
-      stagingSmoke: { status: 'PASS', commitSha, treeSha, environment: 'staging' },
-      productionConfig: { ready: true, unresolvedReleaseRequirements: 0, secretsExposed: false },
-      rollbackPlan: { verified: true, previousVersion: '0.12.1', procedure: 'revert', maxRollbackMinutes: 5 },
-      ownerApproval: { approved: true, approverId: 'owner-jp', commitSha, treeSha },
+      stagingSmoke,
+      productionConfig,
+      rollbackPlan,
+      ownerApproval,
     }), 'utf8');
 
     const gate = verifyReleaseAuthorizationFile({ evidencePath: validPath, expectedCommitSha: commitSha, expectedTreeSha: treeSha, authority });

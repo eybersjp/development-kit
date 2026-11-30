@@ -3,6 +3,7 @@ import { loadCurrentRunState } from '../orchestration/orchestration-run.mjs';
 import { contractEvaluationFingerprint, loadRunEvaluation } from '../orchestration/evidence-store.mjs';
 import { decideAcceptance } from '../orchestration/acceptance-engine.mjs';
 import { evaluateReleaseGate } from '../orchestration/release-gate.mjs';
+import { verifyAuthenticatedEvidenceCertificate } from '../orchestration/evidence-certificate.mjs';
 import { resolveAssuranceContext } from '../orchestration/assurance-context.mjs';
 import { loadConfigurationRegistry, evaluateConfigurationReadiness } from '../orchestration/configuration-readiness.mjs';
 
@@ -109,10 +110,21 @@ function persistedDecision(state, binding, rootDir, options = {}) {
     if (!assuranceCtx.releaseAuthorization) {
       throw new AutopilotOrchestrationGateError('RELEASE stage cannot complete without independently recomputed release authorization');
     }
+    const relAuth = assuranceCtx.releaseAuthorization;
+    if (!relAuth.signedCertificate || !assuranceCtx.executionTrustPolicy) {
+      throw new AutopilotOrchestrationGateError('RELEASE stage requires cryptographically signed and authenticated release authorization');
+    }
+    const authority = assuranceCtx.executionTrustPolicy.authorities?.get(relAuth.signedCertificate.authorityId) ?? null;
+    verifyAuthenticatedEvidenceCertificate({
+      signedCertificate: relAuth.signedCertificate,
+      authority,
+      expectedCommitSha: assuranceCtx.expectedGitState?.commitSha ?? null,
+      expectedTreeSha: assuranceCtx.expectedGitState?.treeSha ?? null,
+    });
     const releaseGate = evaluateReleaseGate({
-      ...assuranceCtx.releaseAuthorization,
-      candidateCommitSha: assuranceCtx.expectedGitState?.commitSha ?? assuranceCtx.releaseAuthorization.candidateCommitSha,
-      candidateTreeSha: assuranceCtx.expectedGitState?.treeSha ?? assuranceCtx.releaseAuthorization.candidateTreeSha,
+      ...relAuth,
+      candidateCommitSha: assuranceCtx.expectedGitState?.commitSha ?? relAuth.candidateCommitSha,
+      candidateTreeSha: assuranceCtx.expectedGitState?.treeSha ?? relAuth.candidateTreeSha,
       acceptanceState: decision.state,
     });
     if (releaseGate.verdict !== 'AUTHORIZED') {

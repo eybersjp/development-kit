@@ -1,3 +1,5 @@
+import { digestReleaseEvidence } from './evidence-certificate.mjs';
+
 export class ReleaseGateError extends Error {
   constructor(message, details = null) {
     super(message);
@@ -60,6 +62,7 @@ export function evaluateReleaseGate({
     verdict: blockers.length === 0 ? 'AUTHORIZED' : 'BLOCKED',
     candidateCommitSha,
     candidateTreeSha,
+    releaseEvidenceSha256: digestReleaseEvidence({ ownerApproval, stagingSmoke, productionConfig, rollbackPlan }),
     blockers: Object.freeze(blockers),
   });
 }
