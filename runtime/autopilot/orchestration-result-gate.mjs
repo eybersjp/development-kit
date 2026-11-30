@@ -127,6 +127,9 @@ export function enforceAutopilotOrchestrationGate(state, result, rootDir = proce
     }
   }
 
+  if (protectedCompletion && state.assuranceVersion !== 1 && state.schemaVersion) {
+    throw new AutopilotOrchestrationGateError('Explicit legacy assurance migration required before protected stage completion');
+  }
   const authoritative = protectedCompletion
     ? persistedDecision(state, { activeContractId, activeRunId, sourceFingerprint }, rootDir)
     : null;

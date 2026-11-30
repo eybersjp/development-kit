@@ -44,7 +44,7 @@ export function getCurrentState(rootDir = process.cwd()) {
   return recoverLatestValidState(rootDir);
 }
 
-export function saveStateRevision(state, rootDir = process.cwd()) {
+export function saveStateRevision(state, rootDir = process.cwd(), { expectedState } = {}) {
   validateWorkflowState(state);
   const stateDir = getStateDir(rootDir);
   if (!fs.existsSync(stateDir)) {
@@ -53,6 +53,15 @@ export function saveStateRevision(state, rootDir = process.cwd()) {
 
   const lock = acquireTransactionLock(rootDir);
   try {
+    if (expectedState) {
+      const current = getCurrentState(rootDir);
+      if (!current || JSON.stringify(current) !== JSON.stringify(expectedState) ||
+          state.workflowId !== current.workflowId || state.stateRevision !== current.stateRevision + 1) {
+        throw new StateStoreError('Migration state changed; reload current revision');
+      }
+      const target = path.join(stateDir, 'revision-' + String(state.stateRevision).padStart(6, '0') + '.json');
+      if (fs.existsSync(target)) throw new StateStoreError('Refusing to overwrite historical migration revision');
+    }
     const revNum = String(state.stateRevision).padStart(6, '0');
     const revFileName = `revision-${revNum}.json`;
     const revFilePath = path.join(stateDir, revFileName);

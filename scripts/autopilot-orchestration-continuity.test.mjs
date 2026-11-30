@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createInitialState, calculateNextAction, recordResultState } from '../runtime/autopilot/transition-model.mjs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { prepareTaskRun, evaluateRun, createVerificationRecord } from '../runtime/orchestration/index.mjs';
+import { getCurrentState, getStateDir, saveStateRevision } from '../runtime/autopilot/state-store.mjs';
+import { createInitialState, calculateNextAction, recordResultState, migrateAssuranceState } from '../runtime/autopilot/transition-model.mjs';
 
 import { enforceAutopilotOrchestrationGate } from '../runtime/autopilot/orchestration-result-gate.mjs';
 
@@ -84,4 +88,81 @@ test('EA-03 configuration blockers are rejected before missing-evidence diagnost
   const before = structuredClone(state);
   assert.throws(() => enforceAutopilotOrchestrationGate(state, result), /VERIFY stage cannot complete while configuration readiness gate is WAITING_FOR_USER/);
   assert.deepEqual(state, before);
+});
+
+function migrationFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dk-ea03-migrate-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const legacy = createInitialState({}, root);
+  delete legacy.assuranceVersion;
+  legacy.currentStage = 'COMPLETE';
+  legacy.workflowStatus = 'completed';
+  legacy.completedStages = ['UNDERSTAND','DEFINE','DESIGN','PLAN','IMPLEMENT','VERIFY','REVIEW','SIMPLIFY','COMPLETE'];
+  legacy.orchestration = null;
+  fs.writeFileSync(path.join(root, 'spec.md'), '# Spec\nRequired behavior.\n');
+  const { contract, run } = prepareTaskRun({
+    rootDir: root, projectId: legacy.projectId, runId: 'run-migration',
+    task: { id: 'TASK-MIGRATION', status: 'approved', objective: 'Reverify legacy work', risk: { level: 0 },
+      acceptanceCriteria: [{ id: 'AC-MIGRATION', statement: 'Required behavior passes tests', verificationType: ['test'] }],
+      requiredVerification: ['tests'] },
+    authoritativeSources: [{ path: 'spec.md', kind: 'specification', authority: 'required' }],
+    capabilities: { fileRead: true, fileWrite: true, shell: true, git: true, freshContext: true },
+  });
+  const input = { workflowId: legacy.workflowId, stateRevision: legacy.stateRevision, contractId: contract.contractId, runId: run.runId };
+  const binding = { activeContractId: contract.contractId, activeRunId: run.runId, sourceFingerprint: contract.sourceFingerprint };
+  const verify = () => evaluateRun({ run, contract, rootDir: root, verification: createVerificationRecord({
+    contract, runId: run.runId, role: 'spec-verifier', sourceFingerprint: contract.sourceFingerprint,
+    criteria: [{ id: 'AC-MIGRATION', status: 'PASS', evidence: [{ type: 'test', id: 'migration-tests' }] }],
+  }) });
+  return { root, legacy, input, binding, verify };
+}
+
+test('EA-03 migration preserves history, rewinds protected stages and requires fresh verification', t => {
+  const { root, legacy, input, binding, verify } = migrationFixture(t);
+  saveStateRevision(legacy, root);
+  const historyPath = path.join(getStateDir(root), 'revision-000001.json');
+  const history = fs.readFileSync(historyPath, 'utf8');
+  const migrated = migrateAssuranceState(legacy, input, root);
+  assert.equal(migrated.currentStage, 'VERIFY');
+  assert.equal(migrated.workflowStatus, 'recovering');
+  assert.equal(migrated.assuranceVersion, 1);
+  assert.equal(migrated.stateRevision, 2);
+  assert.deepEqual(migrated.completedStages, ['UNDERSTAND','DEFINE','DESIGN','PLAN','IMPLEMENT']);
+  assert.deepEqual(migrated.assuranceMigration.invalidatedCompletedStages, ['VERIFY','REVIEW','SIMPLIFY','COMPLETE']);
+  assert.equal(migrated.orchestration.acceptanceState, 'PENDING');
+  saveStateRevision(migrated, root, { expectedState: legacy });
+  assert.equal(fs.readFileSync(historyPath, 'utf8'), history);
+  assert.equal(getCurrentState(root).stateRevision, 2);
+  assert.throws(() => enforceAutopilotOrchestrationGate(migrated, { status: 'completed', orchestration: binding }, root));
+  assert.equal(verify().acceptance.state, 'ACCEPTED');
+  assert.equal(enforceAutopilotOrchestrationGate(migrated, { status: 'completed', orchestration: binding }, root).enforced, true);
+  assert.throws(() => migrateAssuranceState(migrated, input, root), /already uses assurance/);
+});
+
+test('EA-03 migration rejects previously accepted runs and direct legacy completion', t => {
+  const { root, legacy, input, binding, verify } = migrationFixture(t);
+  assert.equal(verify().acceptance.state, 'ACCEPTED');
+  const before = structuredClone(legacy);
+  assert.throws(() => migrateAssuranceState(legacy, input, root), /fresh unverified run/);
+  assert.throws(() => enforceAutopilotOrchestrationGate(legacy, { status: 'completed', orchestration: binding }, root), /Explicit legacy assurance migration required/);
+  assert.deepEqual(legacy, before);
+});
+
+test('EA-03 migration CLI rejects stale revisions and unresolved approvals without modifying history', t => {
+  const { root, legacy, input } = migrationFixture(t);
+  saveStateRevision(legacy, root);
+  const script = fileURLToPath(new URL('./autopilot.mjs', import.meta.url));
+  const invoke = payload => spawnSync(process.execPath, [script, '--migrate-assurance', '--input-json=' + JSON.stringify(payload)], { cwd: root, encoding: 'utf8' });
+  const stale = invoke({ ...input, stateRevision: 99 });
+  assert.equal(stale.status, 1, stale.stderr);
+  assert.equal(getCurrentState(root).stateRevision, 1);
+  const blocked = { ...legacy, pendingApproval: { approvalId: 'pending' } };
+  assert.throws(() => migrateAssuranceState(blocked, input, root), /Resolve pending decisions/);
+  const success = invoke(input);
+  assert.equal(success.status, 0, success.stdout + success.stderr);
+  assert.equal(getCurrentState(root).assuranceVersion, 1);
+  assert.equal(getCurrentState(root).currentStage, 'VERIFY');
+  assert.equal(getCurrentState(root).stateRevision, 2);
+  assert.equal(invoke(input).status, 1);
+  assert.equal(getCurrentState(root).stateRevision, 2);
 });
