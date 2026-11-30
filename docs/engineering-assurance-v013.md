@@ -7,8 +7,8 @@ Preserve existing Development Contracts, nine-stage lifecycle, acceptance engine
 
 | ID | Required outcome | Status |
 | --- | --- | --- |
-| EA-01 | Match complete verification criterion set and immutable evidence policy to approved contract | Implemented; CI pending |
-| EA-02 | Bind acceptance evaluation to active run and contract identity | Implemented; CI pending |
+| EA-01 | Match complete verification criterion set and immutable evidence policy to approved contract | Implemented; existing CI passed on Ubuntu and Windows (run 46348910415) |
+| EA-02 | Bind acceptance evaluation to active run and contract identity | Implemented; existing CI passed on Ubuntu and Windows (run 46348910415) |
 | EA-03 | Prevent caller-authored completion using persisted, recomputed verification and acceptance; legacy migration fails closed | Outstanding |
 | EA-04 | Bind evidence to executed commands, results, tested tree and hashes; reject fabricated, failed, stale or replayed evidence | Outstanding |
 | EA-05 | Stack-aware Definition of Done, requirement-to-test mapping and applicable independent roles | Outstanding |
@@ -27,4 +27,4 @@ Acceptance validates record shape and computed verdict, but did not bind complet
 All mandatory outcomes must have passing tests on the exact candidate revision. No skipped mandatory checks, unexplained scope omissions, fabricated results, or production release while blockers remain. Review test/CI modifications separately. Require explicit approved exceptions; use no paid dependencies. A local JSON hash alone is not a trust boundary: prefer protected CI and externally authenticated execution provenance. Maintain legacy compatibility only through explicit migration, never silent downgrade. Continue using existing bounded correction engine. Proposed targets: 100% required criteria and critical journeys verified, 80% general line and 90% critical branch coverage where meaningful, zero unresolved critical/high release blockers. Do not mistake coverage for correctness.
 
 ## Verification for first increment
-Existing orchestration-core and orchestration-run-resume suites contain new adversarial cases. Run npm run release:validate and existing consumer smoke on both operating systems. No pass is claimed until actual CI results are available.
+Existing orchestration-core and orchestration-run-resume suites contain new adversarial cases. Run npm run release:validate and existing consumer smoke on both operating systems. Actual CI run [46348910415](https://github.com/eybersjp/development-kit/actions/runs/46348910415) completed successfully on Ubuntu and Windows for commit `acd72a371ebf941eef1ddddc9569773bb1e0e458`, including adversarial criterion and run-identity tests and the existing exact release command. This is evidence for EA-01/02 only; release remains blocked.
