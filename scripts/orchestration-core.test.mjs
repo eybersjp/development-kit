@@ -330,3 +330,15 @@ test('Engineering assurance rejects incomplete or altered verification criterion
     assert.ok(result.blockers.some(b => b.code === code), code);
   }
 });
+
+
+test('EA-03 approved contract input constructs and validates against repository authority', () => {
+  const input = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/engineering-assurance-ea03-contract.json'), 'utf8'));
+  const contract = createPolicyBoundDevelopmentContract({ ...input, rootDir: REPO_ROOT });
+  assert.equal(contract.contractId, 'INC-EA-03');
+  assert.equal(contract.taskId, 'EA-03');
+  assert.equal(contract.risk.level, 4);
+  assert.deepEqual(contract.acceptanceCriteria.map(c => c.id), Array.from({length: 6}, (_, i) => 'EA03-AC0' + (i + 1)));
+  assert.ok(contract.acceptanceCriteria.every(c => c.requiredEvidence && c.verificationType.includes('test')));
+  assert.ok(contract.authoritativeSources.some(s => s.path === 'docs/engineering-assurance-v013.md'));
+});
