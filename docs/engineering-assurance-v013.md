@@ -17,7 +17,7 @@ Preserve existing Development Contracts, nine-stage lifecycle, acceptance engine
 | EA-08 | Staging smoke, production configuration, rollback and release gate | Implemented (`runtime/orchestration/release-gate.mjs`); local tests pass; CI pending |
 | EA-09 | Machine-readable and human-readable evidence certificate, commit-bound and reproducible | Implemented (`runtime/orchestration/evidence-certificate.mjs`); local tests pass; CI pending |
 | EA-10 | Extend existing Control Center with evidence-backed blockers and cross-repository assurance | Implemented (`runtime/control-center/assurance-view.mjs`); local tests pass; CI pending |
-| EA-11 | Antigravity integration and actual installed-host enforcement verification | Outstanding |
+| EA-11 | Antigravity integration and actual installed-host enforcement verification | Implemented (`scripts/antigravity-assurance-enforcement.test.mjs`); local tests pass; CI pending |
 | EA-12 | Adversarial defective application fixtures, full regression, consumer package, docs and version consistency | Outstanding |
 
 ## Initial source findings
