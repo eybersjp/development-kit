@@ -204,6 +204,7 @@
 * [Package & Manifest Configuration](03-reference/configuration/manifests-and-configs.md)
 
 ## 04. Architecture
+* [DKF Engineering Assurance Edition — v0.13 target](engineering-assurance-v013.md)
 * [System Context](04-architecture/system-context.md)
 * [Component Architecture](04-architecture/component-architecture.md)
 * [Repository Architecture](04-architecture/repository-architecture.md)
