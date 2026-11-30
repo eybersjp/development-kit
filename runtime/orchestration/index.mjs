@@ -153,6 +153,7 @@ export * from './execution-safety.mjs';
 export * from './execution-broker.mjs';
 export * from './execution-receipt.mjs';
 export * from './execution-challenge-ledger.mjs';
+export * from './github-ci-authority.mjs';
 export * from './reconciliation.mjs';
 export * from './plan-validator.mjs';
 export * from './authority-graph.mjs';

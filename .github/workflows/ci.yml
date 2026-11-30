@@ -18,6 +18,22 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact candidate checkout
+        shell: bash
+        env:
+          DKF_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$DKF_EXPECTED_SHA"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          git diff --quiet
+          git diff --cached --quiet
+          printf 'DKF_TESTED_COMMIT=%s\nDKF_TESTED_TREE=%s\n' "$actual" "$tree"
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -131,6 +147,22 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact candidate checkout
+        shell: bash
+        env:
+          DKF_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$DKF_EXPECTED_SHA"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          git diff --quiet
+          git diff --cached --quiet
+          printf 'DKF_TESTED_COMMIT=%s\nDKF_TESTED_TREE=%s\n' "$actual" "$tree"
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
