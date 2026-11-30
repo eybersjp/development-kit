@@ -13,7 +13,7 @@ Preserve existing Development Contracts, nine-stage lifecycle, acceptance engine
 | EA-04 | Bind evidence to executed commands, results, tested tree and hashes; reject fabricated, failed, stale or replayed evidence | Verified on 54025e3; ordered CI 46458146432 passed (Ubuntu 141986679653, Windows 141987260515); Codex findings remediated |
 | EA-05 | Stack-aware Definition of Done, requirement-to-test mapping and applicable independent roles | Implemented & wired into acceptance-engine; Codex review defects remediated; ordered CI pending |
 | EA-06 | Protect tests, CI, requirement policy and approval boundaries from unauthorized weakening | Implemented (`runtime/orchestration/policy-guard.mjs`); local tests pass; CI pending |
-| EA-07 | Clean Linux then Windows CI, coverage, security, mutation, browser/API/database checks as applicable | Outstanding |
+| EA-07 | Clean Linux then Windows CI, coverage, security, mutation, browser/API/database checks as applicable | Implemented (`runtime/orchestration/ci-verification-matrix.mjs`); local tests pass; CI pending |
 | EA-08 | Staging smoke, production configuration, rollback and release gate | Outstanding |
 | EA-09 | Machine-readable and human-readable evidence certificate, commit-bound and reproducible | Outstanding |
 | EA-10 | Extend existing Control Center with evidence-backed blockers and cross-repository assurance | Outstanding |
