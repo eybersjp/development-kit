@@ -28,3 +28,6 @@ All mandatory outcomes must have passing tests on the exact candidate revision. 
 
 ## Verification for first increment
 Existing orchestration-core and orchestration-run-resume suites contain new adversarial cases. Run npm run release:validate and existing consumer smoke on both operating systems. Actual CI run [46348910415](https://github.com/eybersjp/development-kit/actions/runs/46348910415) completed successfully on Ubuntu and Windows for commit `acd72a371ebf941eef1ddddc9569773bb1e0e458`, including adversarial criterion and run-identity tests and the existing exact release command. This is evidence for EA-01/02 only; release remains blocked.
+
+## EA-03 bounded implementation contract
+Owner-approved scope is captured in `docs/engineering-assurance-ea03-contract.json` as input to the existing Development Contract constructor. Runtime contract generation/validation and red tests remain pending; this file is not itself an acceptance record. Documentation baseline CI run 46378158422 passed Ubuntu and Windows on 8ecb7139daa7099c82ba75aff9c8df62a3a48b05. EA-04 provenance remains mandatory; local persistence alone is not independent execution authentication.

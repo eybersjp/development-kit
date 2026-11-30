@@ -1,0 +1,85 @@
+{
+  "projectId": "DKF",
+  "contractId": "INC-EA-03",
+  "task": {
+    "id": "EA-03",
+    "status": "approved",
+    "objective": "Prevent caller-authored lifecycle completion through persisted, recomputed verification and acceptance; fail closed on legacy migration.",
+    "scope": {
+      "in": [
+        "Autopilot transition authority and CLI",
+        "Persisted contract/run/evaluation binding",
+        "Explicit legacy migration",
+        "Adversarial and positive regression tests"
+      ],
+      "out": [
+        "EA-04 execution provenance authentication",
+        "EA-08 release gate implementation",
+        "Publishing or merging"
+      ]
+    },
+    "risk": {
+      "level": 4,
+      "reasons": [
+        "Lifecycle trust boundary"
+      ]
+    },
+    "acceptanceCriteria": [
+      {
+        "id": "EA03-AC01",
+        "statement": "Caller PASS or ACCEPTED fields without persisted matching evidence cannot advance VERIFY, REVIEW or COMPLETE.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA03-AC02",
+        "statement": "Direct transition API and CLI enforce the same gate; rejected transitions do not persist advancement.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA03-AC03",
+        "statement": "Recompute verification and acceptance against persisted contract, active run, criteria and required gates; missing, malformed, stale or mismatched records fail closed.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA03-AC04",
+        "statement": "Legacy state cannot silently bypass assurance; explicit migration preserves history and requires re-verification before protected transitions.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA03-AC05",
+        "statement": "Valid persisted evidence permits legitimate progression; configuration blockers and existing approval requirements remain enforced.",
+        "verificationType": [
+          "test"
+        ]
+      },
+      {
+        "id": "EA03-AC06",
+        "statement": "Adversarial tests demonstrate expected baseline failures before fixes; final candidate passes focused and full Ubuntu then Windows verification and independent review.",
+        "verificationType": [
+          "test"
+        ]
+      }
+    ],
+    "executionSafety": {
+      "resourceScope": "project-only",
+      "destructiveOperations": "forbidden",
+      "remoteMutation": "explicit-contract"
+    }
+  },
+  "authoritativeSources": [
+    {
+      "path": "docs/engineering-assurance-v013.md",
+      "kind": "specification",
+      "authority": "required",
+      "sections": []
+    }
+  ]
+}

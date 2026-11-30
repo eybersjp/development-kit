@@ -194,3 +194,5 @@ Integrated through PR #54; Issue #51 is completed.
 
 ## Engineering assurance upgrade (2026-11-30)
 Owner approved the full evidence-driven engineering assurance direction. Actual main package baseline is 0.12.1 at 65240a5bca4f933d19bd089cad2414ab92775706. Target 0.13.0, not released. Track requirements and outstanding work in docs/engineering-assurance-v013.md; do not mark complete until all gates pass. Initial branch changes bind verification criterion policy and run identity. Independent GitHub CI run 46348910415 passed on Ubuntu and Windows for acd72a371ebf941eef1ddddc9569773bb1e0e458, including adversarial tests and the existing release validation command. EA-03 through EA-12 remain outstanding. Preserve no-paid-service constraint and existing approvals.
+
+EA-03: bounded contract input committed under docs/engineering-assurance-ea03-contract.json; runtime validation and adversarial red tests pending. Documentation baseline CI 46378158422 passed both OS environments. No EA-03 acceptance claimed.
