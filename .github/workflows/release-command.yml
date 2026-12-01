@@ -73,7 +73,7 @@ jobs:
         run: npm run release:validate
 
       - name: Verify exact-commit authenticated release authorization
-        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}"
+        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}" --require-clean --require-ci-binding
 
       - name: Create and push annotated release tag
         if: steps.release.outputs.tag_exists != 'true'
@@ -92,7 +92,7 @@ jobs:
         run: git fetch origin "refs/tags/$TAG:refs/tags/$TAG" --force
 
       - name: Reverify exact tag-to-HEAD commit equality and release authorization
-        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}" --tag "${{ steps.release.outputs.tag }}"
+        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}" --tag "${{ steps.release.outputs.tag }}" --require-clean --require-ci-binding
 
       - name: Report release failure
         if: failure() || cancelled()

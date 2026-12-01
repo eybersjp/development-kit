@@ -79,6 +79,9 @@ export function verifyAuthenticatedReleaseAuthorization({
   authority,
   expectedCommitSha,
   expectedTreeSha,
+  expectedRepository = null,
+  expectedContractId = null,
+  expectedRunId = null,
   acceptanceStateOverride = null,
   requireCiMatrixBinding = false,
 } = {}) {
@@ -96,6 +99,15 @@ export function verifyAuthenticatedReleaseAuthorization({
   });
 
   const signedCert = evidence.signedCertificate.certificate;
+  if (expectedRepository && signedCert.repository !== expectedRepository) {
+    throw new ReleaseGateError('Signed evidence certificate repository mismatch');
+  }
+  if (expectedContractId && signedCert.contractId !== expectedContractId) {
+    throw new ReleaseGateError('Signed evidence certificate contractId mismatch');
+  }
+  if (expectedRunId && signedCert.runId !== expectedRunId) {
+    throw new ReleaseGateError('Signed evidence certificate runId mismatch');
+  }
   if (signedCert.acceptanceState !== 'ACCEPTED' || signedCert.ciPassed !== true
       || signedCert.releaseVerdict !== 'AUTHORIZED' || (signedCert.blockers?.length ?? 0) > 0) {
     throw new ReleaseGateError('Signed evidence certificate does not authorize release (acceptanceState/ciPassed/releaseVerdict/blockers)');

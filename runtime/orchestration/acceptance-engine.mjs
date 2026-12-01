@@ -303,6 +303,9 @@ export function decideAcceptance({
     || Boolean(executionTrustPolicy);
   if (assuranceRequired && (execPolicy === undefined || execPolicy === null)) {
     blockers.push({ code: 'MISSING_EXECUTION_EVIDENCE_POLICY' });
+    if (!executionTrustPolicy) {
+      blockers.push({ code: 'MISSING_EXECUTION_TRUST_POLICY' });
+    }
   }
   if (execPolicy !== undefined && execPolicy !== null) {
     const idRe = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -437,7 +440,9 @@ export function decideAcceptance({
   const trustedBaseRef = typeof policyGuardBaseRef === 'string' && policyGuardBaseRef.trim()
     ? policyGuardBaseRef.trim()
     : (typeof policyGuardConfig?.baseRef === 'string' && policyGuardConfig.baseRef.trim() ? policyGuardConfig.baseRef.trim() : null);
-  if (trustedBaseRef || (policyGuardConfig !== undefined && policyGuardConfig !== null)) {
+  if (!trustedBaseRef && (contract.approvalPolicy?.policyGuardRequired === true || contract.approvalPolicy?.assuranceVersion === 1)) {
+    blockers.push({ code: 'MISSING_POLICY_GUARD_BASELINE', source: 'policy-guard' });
+  } else if (trustedBaseRef || (policyGuardConfig !== undefined && policyGuardConfig !== null)) {
     const guardResult = trustedBaseRef
       ? evaluateGitPolicyWeakening({
           cwd: rootDir,

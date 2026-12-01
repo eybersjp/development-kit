@@ -128,9 +128,12 @@ function persistedDecision(state, binding, rootDir, options = {}) {
       verifyAuthenticatedReleaseAuthorization({
         evidence: relAuth,
         authority,
-        expectedCommitSha: assuranceCtx.expectedGitState?.commitSha ?? relAuth.candidateCommitSha,
-        expectedTreeSha: assuranceCtx.expectedGitState?.treeSha ?? relAuth.candidateTreeSha,
+        expectedCommitSha: assuranceCtx.expectedGitState?.commitSha ?? null,
+        expectedTreeSha: assuranceCtx.expectedGitState?.treeSha ?? null,
+        expectedContractId: activeContractId,
+        expectedRunId: activeRunId,
         acceptanceStateOverride: decision.state,
+        requireCiMatrixBinding: true,
       });
     } catch (err) {
       throw new AutopilotOrchestrationGateError(state.currentStage + ' stage blocked: ' + err.message);

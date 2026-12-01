@@ -308,12 +308,17 @@ export function renderControlCenterHtml(config = {}) {
 
       if (currentView === 'overview') {
         const scale = await apiFetch('/v1/scale-context');
+        let assurance = { overallVerdict: 'BLOCKED', error: 'Unavailable', repositories: [] };
+        try { assurance = await apiFetch('/api/assurance'); } catch (e) { assurance = { overallVerdict: 'BLOCKED', error: e.message, repositories: [] }; }
+        const firstRepo = Array.isArray(assurance.repositories) ? assurance.repositories[0] : null;
+        const assuranceBlockers = (firstRepo?.blockers ?? []).map(b => b.code || b).join(', ') || assurance.error || 'None';
         const grid = document.createElement('div'); grid.className = 'grid';
         grid.append(
           card('Current lifecycle stage', cachedStatus.workflow?.currentStage ?? 'No active workflow'),
           card('State revision', cachedStatus.workflow?.revision ?? scale.state?.revision ?? 'Unavailable'),
           card('State health', scale.stateHealth ?? 'Unavailable'),
-          card('Workflow status', cachedStatus.workflow?.workflowStatus ?? 'Unverified')
+          card('Workflow status', cachedStatus.workflow?.workflowStatus ?? 'Unverified'),
+          card('Engineering Assurance', assurance.overallVerdict ?? 'BLOCKED')
         );
         const context = detailCard('Active project and authority', [
           ['Project ID', cachedStatus.identity?.projectId],
@@ -324,6 +329,9 @@ export function renderControlCenterHtml(config = {}) {
           ['Active task', cachedStatus.workflow?.activeTask],
           ['Active contract', cachedStatus.workflow?.activeContractId],
           ['State authority', scale.canonicalStateStore],
+          ['Assurance verdict', assurance.overallVerdict ?? 'BLOCKED'],
+          ['Assurance candidate', firstRepo?.commitSha ?? 'Unverified'],
+          ['Assurance blockers', assuranceBlockers],
           ['Acceptance', 'Not independently established by this view']
         ]);
         content.replaceChildren(grid, context);
