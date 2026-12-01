@@ -23,13 +23,13 @@ export function buildCrossRepositoryAssuranceView({ repositories = [], trustPoli
       blockers.push({ code: 'MISSING_AUTHENTICATED_EVIDENCE_CERTIFICATE', repository: repoId });
     } else {
       try {
+        if (!(trustPolicy?.authorities instanceof Map)) {
+          throw new Error('Missing independently pinned trust policy');
+        }
         const activeCert = repo.signedCertificate.certificate;
-        // When an independently controlled trustPolicy is supplied, resolve
-        // the trusted authority exclusively from trustPolicy (ignoring any
-        // caller/attacker-supplied repo.authority).
-        const resolvedAuthority = trustPolicy?.authorities instanceof Map
-          ? (trustPolicy.authorities.get(repo.signedCertificate.authorityId) ?? null)
-          : repo.authority;
+        // Resolve trusted authority exclusively from independently pinned
+        // trustPolicy — never fall back to caller/attacker-supplied repo.authority.
+        const resolvedAuthority = trustPolicy.authorities.get(repo.signedCertificate.authorityId) ?? null;
         const auth = verifyAuthenticatedEvidenceCertificate({
           signedCertificate: repo.signedCertificate,
           authority: resolvedAuthority,

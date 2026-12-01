@@ -125,7 +125,12 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || proc
   const evidencePath = idx >= 0 ? process.argv[idx + 1] : process.env.DKF_RELEASE_EVIDENCE_PATH;
   const tpIdx = process.argv.indexOf('--trust-policy');
   const trustPolicyPath = tpIdx >= 0 ? process.argv[tpIdx + 1] : process.env.DKF_EXECUTION_TRUST_POLICY_PATH;
+  const tagIdx = process.argv.indexOf('--tag');
+  const tag = tagIdx >= 0 ? process.argv[tagIdx + 1] : null;
   try {
+    if (tag) {
+      verifyTagCommitEquality({ tag });
+    }
     let authority = null;
     if (trustPolicyPath && evidencePath && fs.existsSync(path.resolve(process.cwd(), evidencePath))) {
       const trustPolicy = loadExecutionTrustPolicy({ policyPath: trustPolicyPath });
