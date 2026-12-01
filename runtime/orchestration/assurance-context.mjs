@@ -52,8 +52,9 @@ export function resolveAssuranceContext({
   explicit = null,
   requireClean = false,
 } = {}) {
+  const effectiveRequireClean = requireClean === true || env?.DKF_REQUIRE_CLEAN_GIT === '1';
   const executionTrustPolicy = explicit?.executionTrustPolicy ?? resolveHostTrustPolicyFromEnvironment({ env });
-  const measuredGitState = measureAuthoritativeGitState(rootDir, { requireClean });
+  const measuredGitState = measureAuthoritativeGitState(rootDir, { requireClean: effectiveRequireClean });
   if (measuredGitState && explicit?.expectedGitState) {
     if (explicit.expectedGitState.commitSha !== measuredGitState.commitSha
         || explicit.expectedGitState.treeSha !== measuredGitState.treeSha) {

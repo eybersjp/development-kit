@@ -48,6 +48,8 @@ export function verifyReleaseAuthorizationFile({
   expectedCommitSha = null,
   expectedTreeSha = null,
   authority = null,
+  requireClean = false,
+  requireCiMatrixBinding = false,
 } = {}) {
   if (typeof evidencePath !== 'string' || !evidencePath.trim()) {
     throw new Error('Release authorization evidence path is required');
@@ -59,13 +61,14 @@ export function verifyReleaseAuthorizationFile({
   const raw = JSON.parse(fs.readFileSync(abs, 'utf8'));
   const measured = (expectedCommitSha && expectedTreeSha)
     ? { commitSha: expectedCommitSha, treeSha: expectedTreeSha }
-    : measureGitCandidate(cwd);
+    : measureGitCandidate(cwd, { requireClean });
 
   return verifyAuthenticatedReleaseAuthorization({
     evidence: raw,
     authority,
     expectedCommitSha: measured.commitSha,
     expectedTreeSha: measured.treeSha,
+    requireCiMatrixBinding,
   });
 }
 
@@ -76,6 +79,8 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || proc
   const trustPolicyPath = tpIdx >= 0 ? process.argv[tpIdx + 1] : process.env.DKF_EXECUTION_TRUST_POLICY_PATH;
   const tagIdx = process.argv.indexOf('--tag');
   const tag = tagIdx >= 0 ? process.argv[tagIdx + 1] : null;
+  const requireClean = process.argv.includes('--require-clean') || process.env.DKF_REQUIRE_CLEAN_GIT === '1';
+  const requireCiMatrixBinding = process.argv.includes('--require-ci-binding') || process.env.DKF_REQUIRE_CI_BINDING === '1';
   try {
     if (tag) {
       verifyTagCommitEquality({ tag });
@@ -87,7 +92,7 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || proc
       const authorityId = raw?.signedCertificate?.authorityId;
       authority = authorityId ? trustPolicy.authorities.get(authorityId) ?? null : null;
     }
-    const gate = verifyReleaseAuthorizationFile({ evidencePath, authority });
+    const gate = verifyReleaseAuthorizationFile({ evidencePath, authority, requireClean, requireCiMatrixBinding });
     process.stdout.write(JSON.stringify(gate, null, 2) + '\n');
   } catch (err) {
     process.stderr.write(`Release authorization failed: ${err.message}\n`);

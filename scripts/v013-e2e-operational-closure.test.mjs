@@ -283,3 +283,94 @@ test('C-10: Control Center /api/assurance route enforces session token and retur
   const body = await auth.json();
   assert.equal(body.overallVerdict, 'BLOCKED');
 });
+
+test('C-08 & C-09: installed CLI lifecycle check and strict --require-clean --require-ci-binding publication simulation', (t) => {
+  const { cwd, git } = makeGitRepo(t);
+  const { commitSha, treeSha } = measureGitCandidate(cwd, { requireClean: true });
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dkf-c0809-'));
+  t.after(() => fs.rmSync(authDir, { recursive: true, force: true }));
+  const ledgerDir = path.join(authDir, 'ledger');
+  fs.mkdirSync(ledgerDir, { recursive: true });
+  const policyPath = path.join(authDir, 'trust-policy.json');
+  fs.writeFileSync(policyPath, JSON.stringify({
+    schemaVersion: '1.0.0',
+    authorities: [{ id: 'release-auth', kind: 'ed25519', publicKey: pubPem, ledgerDirectory: ledgerDir }],
+  }), 'utf8');
+
+  const ciMatrixInput = {
+    linuxRun: { status: 'completed', conclusion: 'success', commitSha, treeSha, startedAt: '2026-12-01T08:00:00.000Z', completedAt: '2026-12-01T08:01:00.000Z' },
+    windowsRun: { status: 'completed', conclusion: 'success', commitSha, treeSha, startedAt: '2026-12-01T08:01:05.000Z', completedAt: '2026-12-01T08:03:00.000Z' },
+    requireCoverage: true,
+    coverage: { line: 92, criticalBranch: 95 },
+  };
+  const ciMatrix = evaluateOrderedCiMatrix({ ...ciMatrixInput, expectedCommitSha: commitSha, expectedTreeSha: treeSha });
+  const releaseEvidence = {
+    ownerApproval: { approved: true, approverId: 'owner-jp', commitSha, treeSha },
+    stagingSmoke: { status: 'PASS', commitSha, treeSha, environment: 'staging' },
+    productionConfig: { ready: true, unresolvedReleaseRequirements: 0, secretsExposed: false },
+    rollbackPlan: { verified: true, previousVersion: '0.12.1', procedure: 'revert', maxRollbackMinutes: 5 },
+  };
+  const releaseGate = evaluateReleaseGate({
+    ...releaseEvidence,
+    acceptanceState: 'ACCEPTED',
+    ciMatrix,
+    candidateCommitSha: commitSha,
+    candidateTreeSha: treeSha,
+  });
+  const boundCert = createEvidenceCertificate({
+    repository: 'eybersjp/development-kit',
+    commitSha,
+    treeSha,
+    contractId: 'INC-C09',
+    runId: 'RUN-C09',
+    acceptanceState: 'ACCEPTED',
+    ciMatrix,
+    ciMatrixInput,
+    releaseGate,
+    releaseEvidence,
+  });
+  const signedCertificate = signEvidenceCertificate({ certificate: boundCert, privateKey, authorityId: 'release-auth' });
+  const evidencePath = path.join(authDir, 'release-auth.json');
+  fs.writeFileSync(evidencePath, JSON.stringify({
+    ...releaseEvidence,
+    acceptanceState: 'ACCEPTED',
+    ciMatrixInput,
+    signedCertificate,
+  }), 'utf8');
+
+  // Strict --require-clean --require-ci-binding passes on clean tree with bound CI
+  git('tag', 'v0.13.0');
+  const strictPass = spawnSync(
+    process.execPath,
+    [
+      path.resolve('scripts/verify-release-authorization.mjs'),
+      '--evidence', evidencePath,
+      '--trust-policy', policyPath,
+      '--tag', 'v0.13.0',
+      '--require-clean',
+      '--require-ci-binding',
+    ],
+    { cwd, encoding: 'utf8' },
+  );
+  assert.equal(strictPass.status, 0, `Strict publication check failed: ${strictPass.stderr}`);
+
+  // Dirty tree must fail with --require-clean
+  fs.writeFileSync(path.join(cwd, 'untracked.tmp'), 'dirty\n', 'utf8');
+  const dirtyFail = spawnSync(
+    process.execPath,
+    [
+      path.resolve('scripts/verify-release-authorization.mjs'),
+      '--evidence', evidencePath,
+      '--trust-policy', policyPath,
+      '--tag', 'v0.13.0',
+      '--require-clean',
+      '--require-ci-binding',
+    ],
+    { cwd, encoding: 'utf8' },
+  );
+  assert.notEqual(dirtyFail.status, 0);
+  fs.rmSync(path.join(cwd, 'untracked.tmp'));
+});

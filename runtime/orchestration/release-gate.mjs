@@ -80,6 +80,7 @@ export function verifyAuthenticatedReleaseAuthorization({
   expectedCommitSha,
   expectedTreeSha,
   acceptanceStateOverride = null,
+  requireCiMatrixBinding = false,
 } = {}) {
   if (!isPlainObject(evidence)) {
     throw new ReleaseGateError('Release authorization evidence object is required');
@@ -115,9 +116,9 @@ export function verifyAuthenticatedReleaseAuthorization({
   if (!evidence.ciMatrixInput) {
     throw new ReleaseGateError('Authoritative ciMatrixInput is mandatory for release authorization');
   }
-  if (signedCert.ciMatrixInputSha256) {
+  if (signedCert.ciMatrixInputSha256 || requireCiMatrixBinding) {
     const actualCiSha = digestCiMatrixInput(evidence.ciMatrixInput);
-    if (signedCert.ciMatrixInputSha256 !== actualCiSha) {
+    if (!signedCert.ciMatrixInputSha256 || signedCert.ciMatrixInputSha256 !== actualCiSha) {
       throw new ReleaseGateError('CI matrix input is not cryptographically bound to signed certificate');
     }
   }
