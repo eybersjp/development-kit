@@ -106,13 +106,19 @@ function persistedDecision(state, binding, rootDir, options = {}) {
     throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete without recomputed acceptance');
   }
   const releaseApplicable = isReleaseApplicable(contract);
-  if (state.currentStage === 'RELEASE' && releaseApplicable) {
+  if ((state.currentStage === 'RELEASE' || state.currentStage === 'COMPLETE') && releaseApplicable) {
+    if (state.currentStage === 'COMPLETE') {
+      const completed = Array.isArray(state.completedStages) ? state.completedStages : [];
+      if (!completed.includes('RELEASE')) {
+        throw new AutopilotOrchestrationGateError('COMPLETE stage cannot bypass RELEASE for release-bound workflows');
+      }
+    }
     if (!assuranceCtx.releaseAuthorization) {
-      throw new AutopilotOrchestrationGateError('RELEASE stage cannot complete without independently recomputed release authorization');
+      throw new AutopilotOrchestrationGateError(state.currentStage + ' stage cannot complete without independently recomputed release authorization');
     }
     const relAuth = assuranceCtx.releaseAuthorization;
     if (!relAuth.signedCertificate || !assuranceCtx.executionTrustPolicy) {
-      throw new AutopilotOrchestrationGateError('RELEASE stage requires cryptographically signed and authenticated release authorization');
+      throw new AutopilotOrchestrationGateError(state.currentStage + ' stage requires cryptographically signed and authenticated release authorization');
     }
     const authority = assuranceCtx.executionTrustPolicy.authorities?.get(relAuth.signedCertificate.authorityId) ?? null;
     verifyAuthenticatedEvidenceCertificate({
@@ -128,13 +134,7 @@ function persistedDecision(state, binding, rootDir, options = {}) {
       acceptanceState: decision.state,
     });
     if (releaseGate.verdict !== 'AUTHORIZED') {
-      throw new AutopilotOrchestrationGateError('RELEASE stage blocked: release authorization verdict is ' + releaseGate.verdict);
-    }
-  }
-  if (state.currentStage === 'COMPLETE' && releaseApplicable) {
-    const completed = Array.isArray(state.completedStages) ? state.completedStages : [];
-    if (!completed.includes('RELEASE')) {
-      throw new AutopilotOrchestrationGateError('COMPLETE stage cannot bypass RELEASE for release-bound workflows');
+      throw new AutopilotOrchestrationGateError(state.currentStage + ' stage blocked: release authorization verdict is ' + releaseGate.verdict);
     }
   }
   return { contract, run, decision, configurationReadiness };

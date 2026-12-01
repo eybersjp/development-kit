@@ -90,7 +90,7 @@
     "assurance:ea09:test": "node --test scripts/evidence-certificate.test.mjs",
     "assurance:ea10:test": "node --test scripts/control-center-assurance.test.mjs",
     "assurance:ea11:test": "node --test scripts/antigravity-assurance-enforcement.test.mjs",
-    "assurance:ea12:test": "node --test scripts/v013-adversarial-fixtures.test.mjs scripts/v013-independent-adversarial.test.mjs",
+    "assurance:ea12:test": "node --test scripts/v013-adversarial-fixtures.test.mjs scripts/v013-independent-adversarial.test.mjs scripts/v013-independent-adversarial-part2.test.mjs",
     "development-modes:validate": "node --test scripts/development-modes.test.mjs scripts/development-modes-init.test.mjs scripts/development-modes-integration.test.mjs",
     "idea-authority:validate": "node --test scripts/idea-authority-hardening.test.mjs",
     "cost-observatory:test": "node scripts/phase03-cost-observatory-contract.mjs && node --test scripts/cost-observatory.test.mjs",

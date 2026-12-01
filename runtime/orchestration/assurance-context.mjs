@@ -52,7 +52,14 @@ export function resolveAssuranceContext({
   explicit = null,
 } = {}) {
   const executionTrustPolicy = explicit?.executionTrustPolicy ?? resolveHostTrustPolicyFromEnvironment({ env });
-  const expectedGitState = explicit?.expectedGitState ?? measureAuthoritativeGitState(rootDir);
+  const measuredGitState = measureAuthoritativeGitState(rootDir);
+  if (measuredGitState && explicit?.expectedGitState) {
+    if (explicit.expectedGitState.commitSha !== measuredGitState.commitSha
+        || explicit.expectedGitState.treeSha !== measuredGitState.treeSha) {
+      throw new AssuranceContextError('Explicit expectedGitState disagrees with measured authoritative Git HEAD/tree');
+    }
+  }
+  const expectedGitState = measuredGitState ?? explicit?.expectedGitState ?? null;
 
   let releaseAuthorization = explicit?.releaseAuthorization ?? null;
   if (!releaseAuthorization && env?.DKF_RELEASE_AUTHORIZATION_PATH) {

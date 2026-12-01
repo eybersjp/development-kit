@@ -122,6 +122,7 @@ function setupProjectAndAuthority() {
         },
       ],
       approvalPolicy: {
+        releaseApplicability: 'non-release',
         executionEvidencePolicy: {
           schemaVersion: '1.0.0',
           required: true,

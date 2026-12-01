@@ -11,7 +11,7 @@ import {
   validateRequirementTestMapping,
   evaluateApplicableRoles,
 } from './definition-of-done.mjs';
-import { evaluatePolicyWeakening } from './policy-guard.mjs';
+import { evaluatePolicyWeakening, evaluateGitPolicyWeakening } from './policy-guard.mjs';
 import {
   evaluateConfigurationReadiness,
   loadConfigurationRegistry,
@@ -110,6 +110,7 @@ export function decideAcceptance({
   executionReceipts = [],
   executionTrustPolicy = null,
   expectedGitState = null,
+  enforceAssurance = false,
   rootDir = process.cwd(),
   createdAt = new Date().toISOString(),
 } = {}) {
@@ -295,7 +296,8 @@ export function decideAcceptance({
   // cannot satisfy executionEvidencePolicy; only receipts verified against an
   // independently controlled trust policy and durable challenge ledger may pass.
   const execPolicy = contract.approvalPolicy?.executionEvidencePolicy;
-  if (contract.approvalPolicy?.requireAuthenticatedExecution === true && (execPolicy === undefined || execPolicy === null)) {
+  if ((enforceAssurance === true || contract.approvalPolicy?.requireAuthenticatedExecution === true)
+      && (execPolicy === undefined || execPolicy === null)) {
     blockers.push({ code: 'MISSING_EXECUTION_EVIDENCE_POLICY' });
   }
   if (execPolicy !== undefined && execPolicy !== null) {
@@ -429,14 +431,23 @@ export function decideAcceptance({
   // Operational Policy Guard enforcement in acceptance path
   const policyGuardConfig = contract.approvalPolicy?.policyGuard;
   if (policyGuardConfig !== undefined && policyGuardConfig !== null) {
-    const guardResult = evaluatePolicyWeakening({
-      changedFiles: policyGuardConfig.changedFiles ?? [],
-      deletedFiles: policyGuardConfig.deletedFiles ?? [],
-      fileDiffs: policyGuardConfig.fileDiffs ?? {},
-      approvals,
-      actorId: policyGuardConfig.actorId ?? null,
-      contract,
-    });
+    const guardResult = typeof policyGuardConfig.baseRef === 'string' && policyGuardConfig.baseRef.trim()
+      ? evaluateGitPolicyWeakening({
+          cwd: rootDir,
+          baseRef: policyGuardConfig.baseRef.trim(),
+          headRef: typeof policyGuardConfig.headRef === 'string' && policyGuardConfig.headRef.trim() ? policyGuardConfig.headRef.trim() : 'HEAD',
+          approvals,
+          actorId: policyGuardConfig.actorId ?? null,
+          contract,
+        })
+      : evaluatePolicyWeakening({
+          changedFiles: policyGuardConfig.changedFiles ?? [],
+          deletedFiles: policyGuardConfig.deletedFiles ?? [],
+          fileDiffs: policyGuardConfig.fileDiffs ?? {},
+          approvals,
+          actorId: policyGuardConfig.actorId ?? null,
+          contract,
+        });
     if (!guardResult.allowed) {
       for (const b of guardResult.blockers) blockers.push({ ...b, source: 'policy-guard' });
     }
