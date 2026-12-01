@@ -43,7 +43,10 @@ foreach ($dir in @($AuthorityRoot, $keysDir, $ledgerDir)) {
   }
 }
 
-# Lock down NTFS ACLs BEFORE generating any private key material
+# Lock down NTFS ACLs BEFORE generating any private key material (reset first so no prior explicit grants survive)
+foreach ($d in @($AuthorityRoot, $keysDir, $ledgerDir)) {
+  Invoke-Icacls @($d, "/reset")
+}
 Invoke-Icacls @($AuthorityRoot, "/inheritance:r")
 Invoke-Icacls @($AuthorityRoot, "/grant:r", "BUILTIN\Administrators:(OI)(CI)F", "NT AUTHORITY\SYSTEM:(OI)(CI)F")
 Invoke-Icacls @($AuthorityRoot, "/grant", "$($ImplementationUser):(NP)(RX)")

@@ -86,7 +86,13 @@ export class ControlCenterService {
               : [],
           });
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify(view));
+          res.end(JSON.stringify({
+            ...view,
+            candidate: {
+              commitSha: ctx.expectedGitState.commitSha,
+              treeSha: ctx.expectedGitState.treeSha,
+            },
+          }));
         } catch (err) {
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ overallVerdict: 'BLOCKED', error: err.message, repositories: [] }));

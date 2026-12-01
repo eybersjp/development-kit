@@ -330,7 +330,7 @@ export function renderControlCenterHtml(config = {}) {
           ['Active contract', cachedStatus.workflow?.activeContractId],
           ['State authority', scale.canonicalStateStore],
           ['Assurance verdict', assurance.overallVerdict ?? 'BLOCKED'],
-          ['Assurance candidate', firstRepo?.commitSha ?? firstRepo?.certificate?.commitSha ?? 'Unverified'],
+          ['Assurance candidate', assurance.candidate?.commitSha ?? firstRepo?.commitSha ?? firstRepo?.certificate?.commitSha ?? 'Unverified'],
           ['Assurance blockers', assuranceBlockers],
           ['Acceptance', 'Not independently established by this view']
         ]);

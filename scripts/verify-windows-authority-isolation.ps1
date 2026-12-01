@@ -45,7 +45,8 @@ try {
   if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
     $failures += "FAIL [Read trust-policy.json]: File contains UTF-8 BOM."
   } else {
-    $parsed = [System.Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+    $strictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+    $parsed = $strictUtf8.GetString($bytes) | ConvertFrom-Json
     if (-not $parsed.authorities -or $parsed.authorities.Count -lt 1) {
       $failures += "FAIL [Read trust-policy.json]: No authorities configured."
     } else {
