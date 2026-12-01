@@ -331,6 +331,7 @@ export function renderControlCenterHtml(config = {}) {
           ['State authority', scale.canonicalStateStore],
           ['Assurance verdict', assurance.overallVerdict ?? 'BLOCKED'],
           ['Assurance candidate', assurance.candidate?.commitSha ?? firstRepo?.commitSha ?? firstRepo?.certificate?.commitSha ?? 'Unverified'],
+          ['Assurance candidate tree', assurance.candidate?.treeSha ?? firstRepo?.treeSha ?? firstRepo?.certificate?.treeSha ?? 'Unverified'],
           ['Assurance blockers', assuranceBlockers],
           ['Acceptance', 'Not independently established by this view']
         ]);
