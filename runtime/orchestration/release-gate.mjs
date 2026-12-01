@@ -1,4 +1,5 @@
 import {
+  digestCiMatrixInput,
   digestReleaseEvidence,
   verifyAuthenticatedEvidenceCertificate,
 } from './evidence-certificate.mjs';
@@ -113,6 +114,12 @@ export function verifyAuthenticatedReleaseAuthorization({
   }
   if (!evidence.ciMatrixInput) {
     throw new ReleaseGateError('Authoritative ciMatrixInput is mandatory for release authorization');
+  }
+  if (signedCert.ciMatrixInputSha256) {
+    const actualCiSha = digestCiMatrixInput(evidence.ciMatrixInput);
+    if (signedCert.ciMatrixInputSha256 !== actualCiSha) {
+      throw new ReleaseGateError('CI matrix input is not cryptographically bound to signed certificate');
+    }
   }
   const ciMatrix = evaluateOrderedCiMatrix({
     ...evidence.ciMatrixInput,

@@ -69,10 +69,12 @@ function persistedDecision(state, binding, rootDir, options = {}) {
   }
   const assuranceCtx = resolveAssuranceContext({
     rootDir,
+    requireClean: options.requireClean === true,
     explicit: {
       executionTrustPolicy: options.executionTrustPolicy ?? null,
       expectedGitState: options.expectedGitState ?? null,
       releaseAuthorization: options.releaseAuthorization ?? options.releaseGateInput ?? null,
+      policyGuardBaseRef: options.policyGuardBaseRef ?? null,
     },
   });
   const decision = decideAcceptance({
@@ -82,6 +84,8 @@ function persistedDecision(state, binding, rootDir, options = {}) {
     executionReceipts: input.executionReceipts ?? [],
     executionTrustPolicy: assuranceCtx.executionTrustPolicy,
     expectedGitState: assuranceCtx.expectedGitState,
+    policyGuardBaseRef: assuranceCtx.policyGuardBaseRef,
+    enforceAssurance: Boolean(assuranceCtx.executionTrustPolicy || contract.approvalPolicy?.requireAuthenticatedExecution === true || contract.approvalPolicy?.assuranceVersion === 1),
     rootDir,
   });
   if (decision.verificationVerdict !== 'PASS' || decision.blockers.length ||

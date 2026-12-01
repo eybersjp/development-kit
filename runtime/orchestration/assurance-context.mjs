@@ -50,9 +50,10 @@ export function resolveAssuranceContext({
   rootDir = process.cwd(),
   env = process.env,
   explicit = null,
+  requireClean = false,
 } = {}) {
   const executionTrustPolicy = explicit?.executionTrustPolicy ?? resolveHostTrustPolicyFromEnvironment({ env });
-  const measuredGitState = measureAuthoritativeGitState(rootDir);
+  const measuredGitState = measureAuthoritativeGitState(rootDir, { requireClean });
   if (measuredGitState && explicit?.expectedGitState) {
     if (explicit.expectedGitState.commitSha !== measuredGitState.commitSha
         || explicit.expectedGitState.treeSha !== measuredGitState.treeSha) {
@@ -69,10 +70,14 @@ export function resolveAssuranceContext({
     );
   }
 
+  const rawBaseRef = explicit?.policyGuardBaseRef ?? env?.DKF_POLICY_GUARD_BASE_REF ?? null;
+  const policyGuardBaseRef = typeof rawBaseRef === 'string' && rawBaseRef.trim() ? rawBaseRef.trim() : null;
+
   return Object.freeze({
     rootDir: path.resolve(rootDir),
     executionTrustPolicy,
     expectedGitState,
     releaseAuthorization,
+    policyGuardBaseRef,
   });
 }

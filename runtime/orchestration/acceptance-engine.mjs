@@ -110,6 +110,7 @@ export function decideAcceptance({
   executionReceipts = [],
   executionTrustPolicy = null,
   expectedGitState = null,
+  policyGuardBaseRef = null,
   enforceAssurance = false,
   rootDir = process.cwd(),
   createdAt = new Date().toISOString(),
@@ -296,8 +297,11 @@ export function decideAcceptance({
   // cannot satisfy executionEvidencePolicy; only receipts verified against an
   // independently controlled trust policy and durable challenge ledger may pass.
   const execPolicy = contract.approvalPolicy?.executionEvidencePolicy;
-  if ((enforceAssurance === true || contract.approvalPolicy?.requireAuthenticatedExecution === true)
-      && (execPolicy === undefined || execPolicy === null)) {
+  const assuranceRequired = enforceAssurance === true
+    || contract.approvalPolicy?.requireAuthenticatedExecution === true
+    || contract.approvalPolicy?.assuranceVersion === 1
+    || Boolean(executionTrustPolicy);
+  if (assuranceRequired && (execPolicy === undefined || execPolicy === null)) {
     blockers.push({ code: 'MISSING_EXECUTION_EVIDENCE_POLICY' });
   }
   if (execPolicy !== undefined && execPolicy !== null) {
@@ -430,14 +434,17 @@ export function decideAcceptance({
 
   // Operational Policy Guard enforcement in acceptance path
   const policyGuardConfig = contract.approvalPolicy?.policyGuard;
-  if (policyGuardConfig !== undefined && policyGuardConfig !== null) {
-    const guardResult = typeof policyGuardConfig.baseRef === 'string' && policyGuardConfig.baseRef.trim()
+  const trustedBaseRef = typeof policyGuardBaseRef === 'string' && policyGuardBaseRef.trim()
+    ? policyGuardBaseRef.trim()
+    : (typeof policyGuardConfig?.baseRef === 'string' && policyGuardConfig.baseRef.trim() ? policyGuardConfig.baseRef.trim() : null);
+  if (trustedBaseRef || (policyGuardConfig !== undefined && policyGuardConfig !== null)) {
+    const guardResult = trustedBaseRef
       ? evaluateGitPolicyWeakening({
           cwd: rootDir,
-          baseRef: policyGuardConfig.baseRef.trim(),
-          headRef: typeof policyGuardConfig.headRef === 'string' && policyGuardConfig.headRef.trim() ? policyGuardConfig.headRef.trim() : 'HEAD',
+          baseRef: trustedBaseRef,
+          headRef: typeof policyGuardConfig?.headRef === 'string' && policyGuardConfig.headRef.trim() ? policyGuardConfig.headRef.trim() : 'HEAD',
           approvals,
-          actorId: policyGuardConfig.actorId ?? null,
+          actorId: policyGuardConfig?.actorId ?? null,
           contract,
         })
       : evaluatePolicyWeakening({

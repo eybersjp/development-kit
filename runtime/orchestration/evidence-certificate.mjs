@@ -33,6 +33,12 @@ export function digestReleaseEvidence({ ownerApproval = null, stagingSmoke = nul
     .digest('hex');
 }
 
+export function digestCiMatrixInput(ciMatrixInput) {
+  return 'sha256:' + createHash('sha256')
+    .update('DKF-CI-MATRIX-INPUT-v1\n' + JSON.stringify(stableSort(ciMatrixInput ?? null)))
+    .digest('hex');
+}
+
 export function createEvidenceCertificate({
   repository,
   commitSha,
@@ -41,6 +47,7 @@ export function createEvidenceCertificate({
   runId,
   acceptanceState,
   ciMatrix = null,
+  ciMatrixInput = null,
   releaseGate = null,
   receipts = [],
   releaseEvidence = null,
@@ -89,6 +96,9 @@ export function createEvidenceCertificate({
       : releaseGate?.releaseEvidenceSha256
         ? { releaseEvidenceSha256: releaseGate.releaseEvidenceSha256 }
         : {}),
+    ...(ciMatrixInput
+      ? { ciMatrixInputSha256: digestCiMatrixInput(ciMatrixInput) }
+      : {}),
   };
 
   return Object.freeze({

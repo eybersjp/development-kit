@@ -17,6 +17,8 @@ import { spawn } from 'node:child_process';
 import { RuntimeApiService } from '../api/runtime-api-service.mjs';
 import { renderControlCenterHtml } from './control-center-app.mjs';
 import { resolveEffectiveSettings } from '../intelligence/settings.mjs';
+import { buildCrossRepositoryAssuranceView } from './assurance-view.mjs';
+import { resolveAssuranceContext } from '../orchestration/assurance-context.mjs';
 
 let activeControlCenterInstance = null;
 
@@ -55,6 +57,35 @@ export class ControlCenterService {
           port: apiResult.port,
         });
         res.end(html);
+        return;
+      }
+
+      if (req.method === 'GET' && parsedUrl.pathname === '/api/assurance') {
+        const token = req.headers['x-dk-session-token'] || parsedUrl.searchParams.get('token');
+        if (token !== apiResult.sessionToken) {
+          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Unauthorized' }));
+          return;
+        }
+        try {
+          const ctx = resolveAssuranceContext({ rootDir: this.rootDir });
+          const view = buildCrossRepositoryAssuranceView({
+            trustPolicy: ctx.executionTrustPolicy,
+            repositories: ctx.releaseAuthorization?.signedCertificate
+              ? [{
+                  repository: ctx.releaseAuthorization.signedCertificate.certificate?.repository ?? 'local/repository',
+                  signedCertificate: ctx.releaseAuthorization.signedCertificate,
+                  expectedCommitSha: ctx.expectedGitState?.commitSha ?? null,
+                  expectedTreeSha: ctx.expectedGitState?.treeSha ?? null,
+                }]
+              : [],
+          });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify(view));
+        } catch (err) {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ overallVerdict: 'BLOCKED', error: err.message, repositories: [] }));
+        }
         return;
       }
 

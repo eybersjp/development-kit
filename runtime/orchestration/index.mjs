@@ -16,6 +16,7 @@ import {
   updateRun,
 } from './orchestration-run.mjs';
 import { decideAcceptance } from './acceptance-engine.mjs';
+import { resolveAssuranceContext } from './assurance-context.mjs';
 import { persistRunEvaluation } from './evidence-store.mjs';
 import { decideCorrection } from './correction-engine.mjs';
 
@@ -86,6 +87,8 @@ export function evaluateRun({
   executionReceipts = [],
   executionTrustPolicy = null,
   expectedGitState = null,
+  policyGuardBaseRef = null,
+  requireClean = false,
   rootDir = process.cwd(),
 } = {}) {
   if (run?.contractId !== contract?.contractId || run?.taskId !== contract?.taskId
@@ -103,6 +106,15 @@ export function evaluateRun({
   if (currentRun && canonicalJson(currentRun) !== canonicalJson(run)) {
     throw new Error('Evaluation run differs from persisted current run');
   }
+  const assuranceCtx = resolveAssuranceContext({
+    rootDir,
+    requireClean,
+    explicit: {
+      executionTrustPolicy,
+      expectedGitState,
+      policyGuardBaseRef,
+    },
+  });
   const acceptance = decideAcceptance({
     contract,
     verification,
@@ -111,8 +123,10 @@ export function evaluateRun({
     approvals,
     architectureDrift,
     executionReceipts,
-    executionTrustPolicy,
-    expectedGitState,
+    executionTrustPolicy: assuranceCtx.executionTrustPolicy,
+    expectedGitState: assuranceCtx.expectedGitState,
+    policyGuardBaseRef: assuranceCtx.policyGuardBaseRef,
+    enforceAssurance: Boolean(assuranceCtx.executionTrustPolicy || contract.approvalPolicy?.requireAuthenticatedExecution === true || contract.approvalPolicy?.assuranceVersion === 1),
     rootDir,
   });
   const updatedRun = updateRun(run, {
