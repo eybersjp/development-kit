@@ -20,7 +20,7 @@ jobs:
           node-version: 22
       - run: npm run release:validate
       - name: Verify exact-commit release authorization
-        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}" --tag "$GITHUB_REF_NAME" --require-clean --require-ci-binding
+        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}" --tag "$GITHUB_REF_NAME" --repository "$GITHUB_REPOSITORY" --require-clean --require-ci-binding
 
   github-release:
     needs: validate

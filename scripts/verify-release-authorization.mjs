@@ -47,6 +47,7 @@ export function verifyReleaseAuthorizationFile({
   cwd = process.cwd(),
   expectedCommitSha = null,
   expectedTreeSha = null,
+  expectedRepository = null,
   authority = null,
   requireClean = false,
   requireCiMatrixBinding = false,
@@ -68,6 +69,7 @@ export function verifyReleaseAuthorizationFile({
     authority,
     expectedCommitSha: measured.commitSha,
     expectedTreeSha: measured.treeSha,
+    expectedRepository,
     requireCiMatrixBinding,
   });
 }
@@ -79,6 +81,8 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || proc
   const trustPolicyPath = tpIdx >= 0 ? process.argv[tpIdx + 1] : process.env.DKF_EXECUTION_TRUST_POLICY_PATH;
   const tagIdx = process.argv.indexOf('--tag');
   const tag = tagIdx >= 0 ? process.argv[tagIdx + 1] : null;
+  const repoIdx = process.argv.indexOf('--repository');
+  const expectedRepository = repoIdx >= 0 ? process.argv[repoIdx + 1] : (process.env.GITHUB_REPOSITORY || null);
   const requireClean = process.argv.includes('--require-clean') || process.env.DKF_REQUIRE_CLEAN_GIT === '1';
   const requireCiMatrixBinding = process.argv.includes('--require-ci-binding') || process.env.DKF_REQUIRE_CI_BINDING === '1';
   try {
@@ -92,7 +96,7 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || proc
       const authorityId = raw?.signedCertificate?.authorityId;
       authority = authorityId ? trustPolicy.authorities.get(authorityId) ?? null : null;
     }
-    const gate = verifyReleaseAuthorizationFile({ evidencePath, authority, requireClean, requireCiMatrixBinding });
+    const gate = verifyReleaseAuthorizationFile({ evidencePath, authority, expectedRepository, requireClean, requireCiMatrixBinding });
     process.stdout.write(JSON.stringify(gate, null, 2) + '\n');
   } catch (err) {
     process.stderr.write(`Release authorization failed: ${err.message}\n`);
