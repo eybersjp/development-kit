@@ -442,7 +442,9 @@ export function decideAcceptance({
       ? evaluateGitPolicyWeakening({
           cwd: rootDir,
           baseRef: trustedBaseRef,
-          headRef: typeof policyGuardConfig?.headRef === 'string' && policyGuardConfig.headRef.trim() ? policyGuardConfig.headRef.trim() : 'HEAD',
+          headRef: typeof policyGuardBaseRef === 'string' && policyGuardBaseRef.trim()
+            ? 'HEAD'
+            : (typeof policyGuardConfig?.headRef === 'string' && policyGuardConfig.headRef.trim() ? policyGuardConfig.headRef.trim() : 'HEAD'),
           approvals,
           actorId: policyGuardConfig?.actorId ?? null,
           contract,

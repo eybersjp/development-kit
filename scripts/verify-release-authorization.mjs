@@ -5,11 +5,17 @@ import { spawnSync } from 'node:child_process';
 import { verifyAuthenticatedReleaseAuthorization } from '../runtime/orchestration/release-gate.mjs';
 import { loadExecutionTrustPolicy } from '../runtime/orchestration/execution-authority.mjs';
 
-export function measureGitCandidate(cwd = process.cwd()) {
+export function measureGitCandidate(cwd = process.cwd(), { requireClean = false } = {}) {
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' });
   const tree = spawnSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd, encoding: 'utf8' });
   if (commit.status !== 0 || tree.status !== 0) {
     throw new Error('Unable to measure authoritative Git HEAD commit and tree');
+  }
+  if (requireClean) {
+    const status = spawnSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
+    if (status.status !== 0 || status.stdout.trim() !== '') {
+      throw new Error('Dirty working tree: uncommitted changes detected');
+    }
   }
   return {
     commitSha: commit.stdout.trim(),

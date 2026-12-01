@@ -68,15 +68,20 @@ export class ControlCenterService {
           return;
         }
         try {
-          const ctx = resolveAssuranceContext({ rootDir: this.rootDir });
+          const ctx = resolveAssuranceContext({ rootDir: this.rootDir, requireClean: true });
+          if (!ctx.expectedGitState?.commitSha || !ctx.expectedGitState?.treeSha) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ overallVerdict: 'BLOCKED', error: 'Authoritative local Git HEAD/tree is required', repositories: [] }));
+            return;
+          }
           const view = buildCrossRepositoryAssuranceView({
             trustPolicy: ctx.executionTrustPolicy,
             repositories: ctx.releaseAuthorization?.signedCertificate
               ? [{
                   repository: ctx.releaseAuthorization.signedCertificate.certificate?.repository ?? 'local/repository',
                   signedCertificate: ctx.releaseAuthorization.signedCertificate,
-                  expectedCommitSha: ctx.expectedGitState?.commitSha ?? null,
-                  expectedTreeSha: ctx.expectedGitState?.treeSha ?? null,
+                  expectedCommitSha: ctx.expectedGitState.commitSha,
+                  expectedTreeSha: ctx.expectedGitState.treeSha,
                 }]
               : [],
           });
