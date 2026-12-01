@@ -2,12 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { evaluateReleaseGate } from '../runtime/orchestration/release-gate.mjs';
-import { evaluateOrderedCiMatrix } from '../runtime/orchestration/ci-verification-matrix.mjs';
-import {
-  verifyAuthenticatedEvidenceCertificate,
-  digestReleaseEvidence,
-} from '../runtime/orchestration/evidence-certificate.mjs';
+import { verifyAuthenticatedReleaseAuthorization } from '../runtime/orchestration/release-gate.mjs';
 import { loadExecutionTrustPolicy } from '../runtime/orchestration/execution-authority.mjs';
 
 export function measureGitCandidate(cwd = process.cwd()) {
@@ -60,64 +55,12 @@ export function verifyReleaseAuthorizationFile({
     ? { commitSha: expectedCommitSha, treeSha: expectedTreeSha }
     : measureGitCandidate(cwd);
 
-  // Mandatory Ed25519 cryptographic authentication — never optional.
-  if (!raw.signedCertificate || !authority) {
-    throw new Error('Authenticated Ed25519 signedCertificate and pinned authority are mandatory for release authorization');
-  }
-  verifyAuthenticatedEvidenceCertificate({
-    signedCertificate: raw.signedCertificate,
+  return verifyAuthenticatedReleaseAuthorization({
+    evidence: raw,
     authority,
     expectedCommitSha: measured.commitSha,
     expectedTreeSha: measured.treeSha,
   });
-
-  // Bind release decision directly to the cryptographically verified certificate;
-  // unsigned JSON fields cannot override or contradict the signed certificate.
-  const signedCert = raw.signedCertificate.certificate;
-  if (signedCert.acceptanceState !== 'ACCEPTED' || signedCert.ciPassed !== true
-      || signedCert.releaseVerdict !== 'AUTHORIZED' || (signedCert.blockers?.length ?? 0) > 0) {
-    throw new Error('Signed evidence certificate does not authorize release (acceptanceState/ciPassed/releaseVerdict/blockers)');
-  }
-  if (raw.acceptanceState !== signedCert.acceptanceState) {
-    throw new Error('Release evidence acceptanceState contradicts signed certificate');
-  }
-  const actualReleaseEvidenceSha256 = digestReleaseEvidence({
-    ownerApproval: raw.ownerApproval ?? null,
-    stagingSmoke: raw.stagingSmoke ?? null,
-    productionConfig: raw.productionConfig ?? null,
-    rollbackPlan: raw.rollbackPlan ?? null,
-  });
-  if (!signedCert.releaseEvidenceSha256 || signedCert.releaseEvidenceSha256 !== actualReleaseEvidenceSha256) {
-    throw new Error('Release evidence (ownerApproval/stagingSmoke/productionConfig/rollbackPlan) is not cryptographically bound to signed certificate');
-  }
-
-  // Mandatory ordered CI matrix recomputation — never trust caller-supplied ciMatrix.passed.
-  if (!raw.ciMatrixInput) {
-    throw new Error('Authoritative ciMatrixInput is mandatory for release authorization');
-  }
-  const ciMatrix = evaluateOrderedCiMatrix({
-    ...raw.ciMatrixInput,
-    expectedCommitSha: measured.commitSha,
-    expectedTreeSha: measured.treeSha,
-  });
-
-  // Never trust a caller-authored verdict/authorized flag; always recompute.
-  const gate = evaluateReleaseGate({
-    candidateCommitSha: measured.commitSha,
-    candidateTreeSha: measured.treeSha,
-    acceptanceState: raw.acceptanceState,
-    ciMatrix,
-    stagingSmoke: raw.stagingSmoke,
-    productionConfig: raw.productionConfig,
-    rollbackPlan: raw.rollbackPlan,
-    ownerApproval: raw.ownerApproval,
-  });
-
-  if (gate.verdict !== 'AUTHORIZED') {
-    const codes = gate.blockers.map((b) => b.code).join(', ');
-    throw new Error(`Release authorization BLOCKED: ${codes}`);
-  }
-  return gate;
 }
 
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('verify-release-authorization.mjs')) {

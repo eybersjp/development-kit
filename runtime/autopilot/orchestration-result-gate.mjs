@@ -2,8 +2,7 @@ import { loadDevelopmentContract } from '../orchestration/development-contract.m
 import { loadCurrentRunState } from '../orchestration/orchestration-run.mjs';
 import { contractEvaluationFingerprint, loadRunEvaluation } from '../orchestration/evidence-store.mjs';
 import { decideAcceptance } from '../orchestration/acceptance-engine.mjs';
-import { evaluateReleaseGate } from '../orchestration/release-gate.mjs';
-import { verifyAuthenticatedEvidenceCertificate } from '../orchestration/evidence-certificate.mjs';
+import { verifyAuthenticatedReleaseAuthorization } from '../orchestration/release-gate.mjs';
 import { resolveAssuranceContext } from '../orchestration/assurance-context.mjs';
 import { loadConfigurationRegistry, evaluateConfigurationReadiness } from '../orchestration/configuration-readiness.mjs';
 
@@ -121,20 +120,16 @@ function persistedDecision(state, binding, rootDir, options = {}) {
       throw new AutopilotOrchestrationGateError(state.currentStage + ' stage requires cryptographically signed and authenticated release authorization');
     }
     const authority = assuranceCtx.executionTrustPolicy.authorities?.get(relAuth.signedCertificate.authorityId) ?? null;
-    verifyAuthenticatedEvidenceCertificate({
-      signedCertificate: relAuth.signedCertificate,
-      authority,
-      expectedCommitSha: assuranceCtx.expectedGitState?.commitSha ?? null,
-      expectedTreeSha: assuranceCtx.expectedGitState?.treeSha ?? null,
-    });
-    const releaseGate = evaluateReleaseGate({
-      ...relAuth,
-      candidateCommitSha: assuranceCtx.expectedGitState?.commitSha ?? relAuth.candidateCommitSha,
-      candidateTreeSha: assuranceCtx.expectedGitState?.treeSha ?? relAuth.candidateTreeSha,
-      acceptanceState: decision.state,
-    });
-    if (releaseGate.verdict !== 'AUTHORIZED') {
-      throw new AutopilotOrchestrationGateError(state.currentStage + ' stage blocked: release authorization verdict is ' + releaseGate.verdict);
+    try {
+      verifyAuthenticatedReleaseAuthorization({
+        evidence: relAuth,
+        authority,
+        expectedCommitSha: assuranceCtx.expectedGitState?.commitSha ?? relAuth.candidateCommitSha,
+        expectedTreeSha: assuranceCtx.expectedGitState?.treeSha ?? relAuth.candidateTreeSha,
+        acceptanceStateOverride: decision.state,
+      });
+    } catch (err) {
+      throw new AutopilotOrchestrationGateError(state.currentStage + ' stage blocked: ' + err.message);
     }
   }
   return { contract, run, decision, configurationReadiness };

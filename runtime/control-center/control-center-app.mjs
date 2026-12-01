@@ -379,7 +379,7 @@ export function renderControlCenterHtml(config = {}) {
       } else if (currentView === 'workflow') {
         const wfData = await apiFetch('/v1/workflow');
         const scale = await apiFetch('/v1/scale-context');
-        const stages = ['UNDERSTAND', 'DEFINE', 'DESIGN', 'PLAN', 'IMPLEMENT', 'VERIFY', 'REVIEW', 'SIMPLIFY', 'COMPLETE'];
+        const stages = ['UNDERSTAND', 'DEFINE', 'DESIGN', 'PLAN', 'IMPLEMENT', 'VERIFY', 'REVIEW', 'SIMPLIFY', 'RELEASE', 'COMPLETE'];
         const workflow = wfData.state;
         const panel = detailCard('Authoritative workflow state', [
           ['Workflow ID', workflow?.workflowId],
