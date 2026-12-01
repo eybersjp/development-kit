@@ -17,6 +17,8 @@ import { spawn } from 'node:child_process';
 import { RuntimeApiService } from '../api/runtime-api-service.mjs';
 import { renderControlCenterHtml } from './control-center-app.mjs';
 import { resolveEffectiveSettings } from '../intelligence/settings.mjs';
+import { buildCrossRepositoryAssuranceView } from './assurance-view.mjs';
+import { resolveAssuranceContext } from '../orchestration/assurance-context.mjs';
 
 let activeControlCenterInstance = null;
 
@@ -55,6 +57,46 @@ export class ControlCenterService {
           port: apiResult.port,
         });
         res.end(html);
+        return;
+      }
+
+      if (req.method === 'GET' && parsedUrl.pathname === '/api/assurance') {
+        const token = req.headers['x-dk-session-token'] || parsedUrl.searchParams.get('token');
+        if (token !== apiResult.sessionToken) {
+          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Unauthorized' }));
+          return;
+        }
+        try {
+          const ctx = resolveAssuranceContext({ rootDir: this.rootDir, requireClean: true });
+          if (!ctx.expectedGitState?.commitSha || !ctx.expectedGitState?.treeSha) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ overallVerdict: 'BLOCKED', error: 'Authoritative local Git HEAD/tree is required', repositories: [] }));
+            return;
+          }
+          const view = buildCrossRepositoryAssuranceView({
+            trustPolicy: ctx.executionTrustPolicy,
+            repositories: ctx.releaseAuthorization?.signedCertificate
+              ? [{
+                  repository: ctx.releaseAuthorization.signedCertificate.certificate?.repository ?? 'local/repository',
+                  signedCertificate: ctx.releaseAuthorization.signedCertificate,
+                  expectedCommitSha: ctx.expectedGitState.commitSha,
+                  expectedTreeSha: ctx.expectedGitState.treeSha,
+                }]
+              : [],
+          });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({
+            ...view,
+            candidate: {
+              commitSha: ctx.expectedGitState.commitSha,
+              treeSha: ctx.expectedGitState.treeSha,
+            },
+          }));
+        } catch (err) {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ overallVerdict: 'BLOCKED', error: err.message, repositories: [] }));
+        }
         return;
       }
 
@@ -134,6 +176,8 @@ export async function maybeAutoOpenControlCenter(serviceResult, options = {}) {
 
   return { opened: true, url: targetUrl };
 }
+
+export { buildCrossRepositoryAssuranceView as getControlCenterAssuranceView } from './assurance-view.mjs';
 
 /**
  * Safe cross-platform browser launch helper.

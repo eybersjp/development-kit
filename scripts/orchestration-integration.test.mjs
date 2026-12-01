@@ -75,25 +75,25 @@ test('ORCH-005 canonical amendment applies exact delta and refuses stale replay'
   }), /anchor match count/);
 });
 
-test('Autopilot contract-aware stage completion fails closed while legacy results remain compatible', () => {
+test('Autopilot rejects caller-authored protected-stage completion and preserves early legacy transitions', () => {
   const verifyState = { currentStage: 'VERIFY', orchestration: null };
   assert.throws(() => enforceAutopilotOrchestrationGate(verifyState, {
     status: 'completed',
     orchestration: orchestration({ verificationVerdict: 'FAIL', acceptanceState: 'PENDING' }),
-  }), /VERIFY stage cannot complete/);
+  }), /Persisted contract and active run binding/);
 
   const goodVerify = { currentStage: 'VERIFY', orchestration: null };
-  assert.equal(enforceAutopilotOrchestrationGate(goodVerify, {
+  assert.throws(() => enforceAutopilotOrchestrationGate(goodVerify, {
     status: 'completed',
     orchestration: orchestration({ verificationVerdict: 'PASS', acceptanceState: 'PENDING' }),
-  }).enforced, true);
-  assert.equal(goodVerify.orchestration.verificationVerdict, 'PASS');
+  }), /Persisted contract and active run binding/);
+  assert.equal(goodVerify.orchestration, null);
 
   const reviewState = { currentStage: 'REVIEW', orchestration: null };
   assert.throws(() => enforceAutopilotOrchestrationGate(reviewState, {
     status: 'completed',
     orchestration: orchestration({ acceptanceState: 'PENDING' }),
-  }), /REVIEW stage cannot complete/);
+  }), /Persisted contract and active run binding/);
 
   const switched = { currentStage: 'VERIFY', orchestration: orchestration() };
   assert.throws(() => enforceAutopilotOrchestrationGate(switched, {
@@ -101,7 +101,8 @@ test('Autopilot contract-aware stage completion fails closed while legacy result
     orchestration: orchestration({ activeContractId: 'INC-OTHER' }),
   }), /changed without an explicit lifecycle transition/);
 
-  assert.equal(enforceAutopilotOrchestrationGate({ currentStage: 'VERIFY' }, { status: 'completed' }).legacy, true);
+  assert.throws(() => enforceAutopilotOrchestrationGate({ currentStage: 'VERIFY' }, { status: 'completed' }), /legacy migration required/);
+  assert.equal(enforceAutopilotOrchestrationGate({ currentStage: 'UNDERSTAND' }, { status: 'completed' }).legacy, true);
 });
 
 test('orchestration CLI executes fail-closed safety operation', (t) => {

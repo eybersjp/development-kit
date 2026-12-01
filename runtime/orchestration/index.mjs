@@ -1,5 +1,7 @@
 import {
   ensureDevelopmentContract,
+  loadDevelopmentContract,
+  canonicalJson,
   persistDevelopmentContract,
   validateDevelopmentContract,
 } from './development-contract.mjs';
@@ -7,12 +9,15 @@ import { bindAuthoritativeSources, createPolicyBoundDevelopmentContract } from '
 import { buildContextPackage } from './context-package.mjs';
 import {
   createOrchestrationRun,
+  loadCurrentRunState,
   persistFinalRunState,
   persistRunManifest,
   persistRunStateRevision,
   updateRun,
 } from './orchestration-run.mjs';
 import { decideAcceptance } from './acceptance-engine.mjs';
+import { resolveAssuranceContext } from './assurance-context.mjs';
+import { persistRunEvaluation } from './evidence-store.mjs';
 import { decideCorrection } from './correction-engine.mjs';
 
 export function prepareTaskRun({
@@ -71,7 +76,45 @@ export function createRoleContext({ contract, role, rootDir = process.cwd(), rep
   });
 }
 
-export function evaluateRun({ run, contract, verification, reviews, controlManifests, approvals, architectureDrift, rootDir = process.cwd() } = {}) {
+export function evaluateRun({
+  run,
+  contract,
+  verification,
+  reviews,
+  controlManifests,
+  approvals,
+  architectureDrift,
+  executionReceipts = [],
+  executionTrustPolicy = null,
+  expectedGitState = null,
+  policyGuardBaseRef = null,
+  requireClean = false,
+  rootDir = process.cwd(),
+} = {}) {
+  if (run?.contractId !== contract?.contractId || run?.taskId !== contract?.taskId
+      || run?.sourceFingerprint !== contract?.sourceFingerprint) {
+    throw new Error('Orchestration run does not match Development Contract');
+  }
+  if (verification && verification.runId !== run.runId) {
+    throw new Error('Verification run does not match active orchestration run');
+  }
+  const persistedContract = loadDevelopmentContract(contract.contractId, rootDir);
+  if (persistedContract && canonicalJson(persistedContract) !== canonicalJson(contract)) {
+    throw new Error('Evaluation contract differs from persisted Development Contract');
+  }
+  const currentRun = loadCurrentRunState(run.contractId, run.runId, rootDir);
+  if (currentRun && canonicalJson(currentRun) !== canonicalJson(run)) {
+    throw new Error('Evaluation run differs from persisted current run');
+  }
+  const assuranceCtx = resolveAssuranceContext({
+    rootDir,
+    requireClean,
+    explicit: {
+      executionTrustPolicy,
+      expectedGitState,
+      policyGuardBaseRef,
+    },
+  });
   const acceptance = decideAcceptance({
     contract,
     verification,
@@ -79,6 +122,11 @@ export function evaluateRun({ run, contract, verification, reviews, controlManif
     controlManifests,
     approvals,
     architectureDrift,
+    executionReceipts,
+    executionTrustPolicy: assuranceCtx.executionTrustPolicy,
+    expectedGitState: assuranceCtx.expectedGitState,
+    policyGuardBaseRef: assuranceCtx.policyGuardBaseRef,
+    enforceAssurance: Boolean(assuranceCtx.executionTrustPolicy || contract.approvalPolicy?.requireAuthenticatedExecution === true || contract.approvalPolicy?.assuranceVersion === 1),
     rootDir,
   });
   const updatedRun = updateRun(run, {
@@ -86,6 +134,7 @@ export function evaluateRun({ run, contract, verification, reviews, controlManif
     acceptanceState: acceptance.state,
     state: acceptance.state === 'ACCEPTED' ? 'ACCEPTED' : acceptance.state === 'BLOCKED' ? 'BLOCKED' : 'PAUSED',
   });
+  persistRunEvaluation({ run: updatedRun, contract, verification, reviews, controlManifests, approvals, architectureDrift, executionReceipts }, rootDir);
   persistRunStateRevision(updatedRun, rootDir);
   if (['ACCEPTED', 'BLOCKED'].includes(updatedRun.state)) persistFinalRunState(updatedRun, rootDir);
   return { acceptance, run: updatedRun };
@@ -131,6 +180,17 @@ export * from './gate-selector.mjs';
 export * from './orchestration-run.mjs';
 export * from './execution-safety.mjs';
 export * from './execution-broker.mjs';
+export * from './execution-receipt.mjs';
+export * from './execution-challenge-ledger.mjs';
+export * from './github-ci-authority.mjs';
+export * from './github-attestation-authority.mjs';
+export * from './execution-authority.mjs';
+export * from './definition-of-done.mjs';
+export * from './policy-guard.mjs';
+export * from './ci-verification-matrix.mjs';
+export * from './release-gate.mjs';
+export * from './evidence-certificate.mjs';
+export * from './assurance-context.mjs';
 export * from './reconciliation.mjs';
 export * from './plan-validator.mjs';
 export * from './authority-graph.mjs';

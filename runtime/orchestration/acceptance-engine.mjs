@@ -4,6 +4,14 @@ import { validateReviewResult } from './review-result.mjs';
 import { validateArchitectureDrift } from './architecture-drift.mjs';
 import { resolveContractGateProfiles } from './gate-profiles.mjs';
 import { buildAuthorityGraphFromContract } from './authority-graph.mjs';
+import { digestExecutionOutput } from './execution-receipt.mjs';
+import { verifyAuthenticatedExecutionRecord } from './execution-authority.mjs';
+import {
+  resolveDefinitionOfDone,
+  validateRequirementTestMapping,
+  evaluateApplicableRoles,
+} from './definition-of-done.mjs';
+import { evaluatePolicyWeakening, evaluateGitPolicyWeakening } from './policy-guard.mjs';
 import {
   evaluateConfigurationReadiness,
   loadConfigurationRegistry,
@@ -99,11 +107,17 @@ export function decideAcceptance({
   approvals = [],
   architectureDrift = null,
   configurationReadiness = null,
+  executionReceipts = [],
+  executionTrustPolicy = null,
+  expectedGitState = null,
+  policyGuardBaseRef = null,
+  enforceAssurance = false,
   rootDir = process.cwd(),
   createdAt = new Date().toISOString(),
 } = {}) {
   validateDevelopmentContract(contract);
   if (!Array.isArray(approvals)) throw new AcceptanceEngineError('approvals must be an array');
+  if (!Array.isArray(executionReceipts)) throw new AcceptanceEngineError('executionReceipts must be an array');
   const validApprovals = new Set(approvals.filter((approval) => validApproval(approval, contract)).map((approval) => approval.id));
   const blockers = [];
   const pending = [];
@@ -120,6 +134,26 @@ export function decideAcceptance({
     evidenceRunId = verification.runId;
     if (verification.contractId !== contract.contractId) blockers.push({ code: 'VERIFICATION_CONTRACT_MISMATCH' });
     if (verification.sourceFingerprint !== contract.sourceFingerprint) blockers.push({ code: 'VERIFICATION_SOURCE_MISMATCH' });
+    // A structurally valid record is not necessarily the approved contract's record.
+    // Bind every criterion and its evidence policy before allowing acceptance.
+    const expected = new Map(contract.acceptanceCriteria.map(c => [c.id, c]));
+    const observed = new Map(verification.criteria.map(c => [c.id, c]));
+    const types = values => [...new Set((values ?? []).map(normalizeVerificationRequirement))].sort();
+    for (const [id, criterion] of expected) {
+      const result = observed.get(id);
+      if (!result) {
+        blockers.push({ code: 'VERIFICATION_CRITERION_MISSING', criterionId: id });
+        continue;
+      }
+      if (result.statement.trim() !== criterion.statement.trim()
+          || (result.requiredEvidence !== false) !== (criterion.requiredEvidence !== false)
+          || JSON.stringify(types(result.verificationType)) !== JSON.stringify(types(criterion.verificationType))) {
+        blockers.push({ code: 'VERIFICATION_CRITERION_POLICY_MISMATCH', criterionId: id });
+      }
+    }
+    for (const id of observed.keys()) {
+      if (!expected.has(id)) blockers.push({ code: 'VERIFICATION_CRITERION_UNEXPECTED', criterionId: id });
+    }
     if (verification.verdict === 'FAIL') blockers.push({ code: 'VERIFICATION_FAILED' });
     if (verification.verdict === 'INCOMPLETE') pending.push({ code: 'VERIFICATION_INCOMPLETE' });
   }
@@ -256,6 +290,181 @@ export function decideAcceptance({
 
   for (const approvalId of requiredGates.humanApprovals) {
     if (!validApprovals.has(approvalId)) pending.push({ code: 'MISSING_REQUIRED_APPROVAL', approvalId });
+  }
+
+  // Authenticated execution policy enforcement (EA-04).
+  // Agent-authored status, evidence type, trust flags, hashes or role labels
+  // cannot satisfy executionEvidencePolicy; only receipts verified against an
+  // independently controlled trust policy and durable challenge ledger may pass.
+  const execPolicy = contract.approvalPolicy?.executionEvidencePolicy;
+  const assuranceRequired = enforceAssurance === true
+    || contract.approvalPolicy?.requireAuthenticatedExecution === true
+    || contract.approvalPolicy?.assuranceVersion === 1
+    || Boolean(executionTrustPolicy);
+  if (assuranceRequired && (execPolicy === undefined || execPolicy === null)) {
+    blockers.push({ code: 'MISSING_EXECUTION_EVIDENCE_POLICY' });
+    if (!executionTrustPolicy) {
+      blockers.push({ code: 'MISSING_EXECUTION_TRUST_POLICY' });
+    }
+  }
+  if (execPolicy !== undefined && execPolicy !== null) {
+    const idRe = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+    const repoRe = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+    const validPolicy = object(execPolicy)
+      && execPolicy.schemaVersion === '1.0.0'
+      && execPolicy.required === true
+      && typeof execPolicy.authorityId === 'string' && idRe.test(execPolicy.authorityId)
+      && typeof execPolicy.repository === 'string' && repoRe.test(execPolicy.repository)
+      && Array.isArray(execPolicy.commands) && execPolicy.commands.length > 0;
+    if (!validPolicy) {
+      blockers.push({ code: 'INVALID_EXECUTION_EVIDENCE_POLICY' });
+    } else if (!executionTrustPolicy) {
+      blockers.push({ code: 'MISSING_EXECUTION_TRUST_POLICY', authorityId: execPolicy.authorityId });
+    } else if (!evidenceRunId) {
+      blockers.push({ code: 'MISSING_EXECUTION_RUN_BINDING' });
+    } else {
+      const expectedCommitSha = expectedGitState?.commitSha ?? execPolicy.expectedCommitSha ?? null;
+      const expectedTreeSha = expectedGitState?.treeSha ?? execPolicy.expectedTreeSha ?? null;
+      const gitShaRe = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+      if (!expectedCommitSha || !expectedTreeSha || !gitShaRe.test(expectedCommitSha) || !gitShaRe.test(expectedTreeSha)) {
+        blockers.push({ code: 'MISSING_EXPECTED_GIT_STATE' });
+      }
+      const coveredCriteria = new Set(execPolicy.commands.map((c) => c?.criterionId).filter(Boolean));
+      for (const criterion of contract.acceptanceCriteria) {
+        if (criterion.requiredEvidence !== false && !coveredCriteria.has(criterion.id)) {
+          blockers.push({ code: 'EXECUTION_POLICY_INCOMPLETE_COVERAGE', criterionId: criterion.id });
+        }
+      }
+      for (const cmd of execPolicy.commands) {
+        if (!object(cmd) || typeof cmd.criterionId !== 'string' || typeof cmd.verificationClass !== 'string'
+            || typeof cmd.command !== 'string' || typeof cmd.environment !== 'string') {
+          blockers.push({ code: 'INVALID_EXECUTION_EVIDENCE_POLICY_COMMAND' });
+          continue;
+        }
+        const criterion = contract.acceptanceCriteria.find((c) => c.id === cmd.criterionId);
+        if (!criterion) {
+          blockers.push({ code: 'EXECUTION_POLICY_CRITERION_NOT_IN_CONTRACT', criterionId: cmd.criterionId });
+          continue;
+        }
+        const expectedCommandFingerprint = digestExecutionOutput(cmd.command);
+        const candidates = executionReceipts.filter((r) => object(r)
+          && r.criterionId === cmd.criterionId
+          && r.verificationClass === cmd.verificationClass
+          && r.commandFingerprint === expectedCommandFingerprint
+          && r.environment === cmd.environment);
+        if (candidates.length === 0) {
+          blockers.push({
+            code: 'MISSING_AUTHENTICATED_EXECUTION_RECEIPT',
+            criterionId: cmd.criterionId,
+            verificationClass: cmd.verificationClass,
+            environment: cmd.environment,
+          });
+          continue;
+        }
+        let verifiedMatch = false;
+        let lastError = 'Receipt verification failed';
+        for (const candidate of candidates) {
+          try {
+            verifyAuthenticatedExecutionRecord({
+              record: candidate,
+              expected: {
+                authorityId: execPolicy.authorityId,
+                repository: execPolicy.repository,
+                contractId: contract.contractId,
+                runId: evidenceRunId,
+                criterionId: cmd.criterionId,
+                requirementId: criterion.requirementId ?? null,
+                verificationClass: cmd.verificationClass,
+                commandFingerprint: expectedCommandFingerprint,
+                environment: cmd.environment,
+                commitSha: expectedGitState?.commitSha ?? execPolicy.expectedCommitSha ?? null,
+                treeSha: expectedGitState?.treeSha ?? execPolicy.expectedTreeSha ?? null,
+              },
+              trustPolicy: executionTrustPolicy,
+            });
+            verifiedMatch = true;
+            break;
+          } catch (err) {
+            lastError = err.message;
+          }
+        }
+        if (!verifiedMatch) {
+          blockers.push({
+            code: 'INVALID_AUTHENTICATED_EXECUTION_RECEIPT',
+            criterionId: cmd.criterionId,
+            verificationClass: cmd.verificationClass,
+            environment: cmd.environment,
+            reason: lastError,
+          });
+        }
+      }
+    }
+  }
+
+  // Stack-aware Definition of Done enforcement (EA-05)
+  const dodConfig = contract.approvalPolicy?.definitionOfDone;
+  if (dodConfig !== undefined && dodConfig !== null) {
+    try {
+      const resolvedDod = resolveDefinitionOfDone({
+        stacks: dodConfig.stacks ?? ['general'],
+        customProfiles: dodConfig.customProfiles ?? {},
+        riskLevel: contract.risk?.level ?? 1,
+        exceptions: dodConfig.exceptions ?? [],
+      });
+      if (Array.isArray(dodConfig.requirements) && dodConfig.requirements.length > 0) {
+        const mappingResult = validateRequirementTestMapping({
+          dod: resolvedDod,
+          requirements: dodConfig.requirements,
+          criteria: contract.acceptanceCriteria,
+          testMappings: dodConfig.testMappings ?? [],
+        });
+        for (const b of mappingResult.blockers) blockers.push(b);
+      }
+      const roleResult = evaluateApplicableRoles({
+        dod: resolvedDod,
+        completedReviews: reviews.map((r) => ({
+          role: r.role,
+          verdict: r.verdict,
+          actorId: r.reviewerId ?? r.actorId ?? r.role,
+        })),
+        implementationActorId: dodConfig.implementationActorId ?? null,
+      });
+      for (const b of roleResult.blockers) blockers.push(b);
+    } catch (err) {
+      blockers.push({ code: 'INVALID_DEFINITION_OF_DONE_POLICY', reason: err.message });
+    }
+  }
+
+  // Operational Policy Guard enforcement in acceptance path
+  const policyGuardConfig = contract.approvalPolicy?.policyGuard;
+  const trustedBaseRef = typeof policyGuardBaseRef === 'string' && policyGuardBaseRef.trim()
+    ? policyGuardBaseRef.trim()
+    : (typeof policyGuardConfig?.baseRef === 'string' && policyGuardConfig.baseRef.trim() ? policyGuardConfig.baseRef.trim() : null);
+  if (!trustedBaseRef && (contract.approvalPolicy?.policyGuardRequired === true || contract.approvalPolicy?.assuranceVersion === 1)) {
+    blockers.push({ code: 'MISSING_POLICY_GUARD_BASELINE', source: 'policy-guard' });
+  } else if (trustedBaseRef || (policyGuardConfig !== undefined && policyGuardConfig !== null)) {
+    const guardResult = trustedBaseRef
+      ? evaluateGitPolicyWeakening({
+          cwd: rootDir,
+          baseRef: trustedBaseRef,
+          headRef: typeof policyGuardBaseRef === 'string' && policyGuardBaseRef.trim()
+            ? 'HEAD'
+            : (typeof policyGuardConfig?.headRef === 'string' && policyGuardConfig.headRef.trim() ? policyGuardConfig.headRef.trim() : 'HEAD'),
+          approvals,
+          actorId: policyGuardConfig?.actorId ?? null,
+          contract,
+        })
+      : evaluatePolicyWeakening({
+          changedFiles: policyGuardConfig.changedFiles ?? [],
+          deletedFiles: policyGuardConfig.deletedFiles ?? [],
+          fileDiffs: policyGuardConfig.fileDiffs ?? {},
+          approvals,
+          actorId: policyGuardConfig.actorId ?? null,
+          contract,
+        });
+    if (!guardResult.allowed) {
+      for (const b of guardResult.blockers) blockers.push({ ...b, source: 'policy-guard' });
+    }
   }
 
   // Authority Graph completeness check

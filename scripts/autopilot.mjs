@@ -9,6 +9,7 @@ import { getCurrentState, saveStateRevision } from '../runtime/autopilot/state-s
 import { getProjectIdentity } from '../runtime/autopilot/project-identity.mjs';
 import {
   createInitialState,
+  migrateAssuranceState,
   calculateNextAction,
   beginActionState,
   recordResultState,
@@ -21,7 +22,6 @@ import {
   confirmCancelState,
 } from '../runtime/autopilot/transition-model.mjs';
 import { validateActionResult } from '../runtime/autopilot/validators.mjs';
-import { enforceAutopilotOrchestrationGate } from '../runtime/autopilot/orchestration-result-gate.mjs';
 
 function parseArgs() {
   const options = {};
@@ -73,7 +73,21 @@ function main() {
 
   if (options.status) {
     requireWorkflow(currentState);
-    return respond(true, { state: currentState });
+    return respond(true, { state: currentState, assuranceMigrationRequired: currentState.assuranceVersion !== 1 });
+  }
+
+  if (options['migrate-assurance']) {
+    requireWorkflow(currentState);
+    try {
+      const input = options['input-file']
+        ? JSON.parse(fs.readFileSync(resolveInputFile(rootDir, options['input-file']), 'utf8'))
+        : JSON.parse(options['input-json'] || '{}');
+      const migrated = migrateAssuranceState(currentState, input, rootDir);
+      saveStateRevision(migrated, rootDir, { expectedState: currentState });
+      return respond(true, { message: 'Legacy workflow migrated; fresh verification required', state: migrated });
+    } catch (err) {
+      return respond(false, { error: err.message, code: 'ERROR_ASSURANCE_MIGRATION_FAILED' }, 1);
+    }
   }
 
   if (options.cancel) {
@@ -199,8 +213,7 @@ function main() {
       }
 
       validateActionResult(rawResultData);
-      enforceAutopilotOrchestrationGate(currentState, rawResultData);
-      const updatedState = recordResultState(currentState, rawResultData);
+      const updatedState = recordResultState(currentState, rawResultData, rootDir);
       saveStateRevision(updatedState, rootDir);
       return respond(true, { message: 'Action result recorded successfully', state: updatedState });
     } catch (err) {
@@ -209,7 +222,7 @@ function main() {
   }
 
   return respond(false, {
-    error: 'Unknown CLI operation. Supported: --init, --status, --next, --begin-action, --record-result, --renew-action, --approve, --reject, --pause, --resume, --cancel',
+    error: 'Unknown CLI operation. Supported: --init, --status, --next, --begin-action, --record-result, --renew-action, --approve, --reject, --pause, --resume, --cancel, --migrate-assurance',
     code: 'ERROR_UNKNOWN_OPERATION',
   }, 1);
 }

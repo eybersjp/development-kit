@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 25
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      commit_sha: ${{ steps.release.outputs.commit_sha }}
+      tree_sha: ${{ steps.release.outputs.tree_sha }}
 
     steps:
       - name: Check out main
@@ -64,9 +66,14 @@ jobs:
           fi
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tree_sha=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
 
       - name: Run complete release validation
         run: npm run release:validate
+
+      - name: Verify exact-commit authenticated release authorization
+        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}" --repository "$GITHUB_REPOSITORY" --require-clean --require-ci-binding
 
       - name: Create and push annotated release tag
         if: steps.release.outputs.tag_exists != 'true'
@@ -82,13 +89,10 @@ jobs:
         if: steps.release.outputs.tag_exists == 'true'
         env:
           TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          git fetch origin "refs/tags/$TAG:refs/tags/$TAG" --force
-          TAG_COMMIT=$(git rev-list -n 1 "$TAG")
-          if ! git merge-base --is-ancestor "$TAG_COMMIT" HEAD; then
-            echo "::error::Existing tag $TAG is not contained in the current main branch"
-            exit 1
-          fi
+        run: git fetch origin "refs/tags/$TAG:refs/tags/$TAG" --force
+
+      - name: Reverify exact tag-to-HEAD commit equality and release authorization
+        run: node scripts/verify-release-authorization.mjs --evidence "${DKF_RELEASE_EVIDENCE_PATH:-.development-kit/release-authorization.json}" --tag "${{ steps.release.outputs.tag }}" --repository "$GITHUB_REPOSITORY" --require-clean --require-ci-binding
 
       - name: Report release failure
         if: failure() || cancelled()
@@ -124,6 +128,8 @@ jobs:
       - name: Verify release target
         env:
           TAG: ${{ needs.release.outputs.tag }}
+          EXPECTED_COMMIT: ${{ needs.release.outputs.commit_sha }}
+          EXPECTED_TREE: ${{ needs.release.outputs.tree_sha }}
         run: |
           TAG_VERSION="${TAG#v}"
           PKG_VERSION=$(node -p "require('./package.json').version")
@@ -134,8 +140,9 @@ jobs:
 
           TAG_COMMIT=$(git rev-list -n 1 "$TAG")
           HEAD_COMMIT=$(git rev-parse HEAD)
-          if [ "$TAG_COMMIT" != "$HEAD_COMMIT" ]; then
-            echo "::error::Checked-out commit ($HEAD_COMMIT) does not match release tag commit ($TAG_COMMIT)"
+          HEAD_TREE=$(git rev-parse HEAD^{tree})
+          if [ "$TAG_COMMIT" != "$HEAD_COMMIT" ] || [ "$HEAD_COMMIT" != "$EXPECTED_COMMIT" ] || [ "$HEAD_TREE" != "$EXPECTED_TREE" ]; then
+            echo "::error::Checked-out candidate ($HEAD_COMMIT / $HEAD_TREE) does not match authorized release candidate ($EXPECTED_COMMIT / $EXPECTED_TREE)"
             exit 1
           fi
 

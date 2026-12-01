@@ -199,11 +199,13 @@
 * [ui-preview](03-reference/scripts/ui-preview.md)
 * [token-audit](03-reference/scripts/token-audit.md)
 * [validate-skills](03-reference/scripts/validate-skills.md)
+* [verify-release-authorization](03-reference/scripts/verify-release-authorization.md)
 * [validate-docs](03-reference/scripts/validate-docs.md)
 * [validate-evals](03-reference/scripts/validate-evals.md)
 * [Package & Manifest Configuration](03-reference/configuration/manifests-and-configs.md)
 
 ## 04. Architecture
+* [DKF Engineering Assurance Edition — v0.13 target](engineering-assurance-v013.md)
 * [System Context](04-architecture/system-context.md)
 * [Component Architecture](04-architecture/component-architecture.md)
 * [Repository Architecture](04-architecture/repository-architecture.md)
@@ -320,6 +322,7 @@
 * [Deprecation Policy](08-maintenance-release/deprecation-policy.md)
 * [Compatibility Matrix](08-maintenance-release/compatibility-matrix.md)
 * [Rollback & Recovery](08-maintenance-release/rollback-and-recovery.md)
+* [Independent Authority Deployment](08-maintenance-release/independent-authority-deployment-windows.md)
 * [Release Manager Runbook](08-maintenance-release/release-manager-runbook.md)
 * [Release Notes (v0.6.1)](08-maintenance-release/release-notes-v0.6.1.md)
 * [Release Notes (v0.7.0)](08-maintenance-release/release-notes-v0.7.0.md)

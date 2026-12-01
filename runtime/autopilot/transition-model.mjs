@@ -6,6 +6,10 @@
  */
 
 import crypto from 'node:crypto';
+import { enforceAutopilotOrchestrationGate } from './orchestration-result-gate.mjs';
+import { loadDevelopmentContract, checkContractStaleness } from '../orchestration/development-contract.mjs';
+import { loadCurrentRunState, loadRunManifest } from '../orchestration/orchestration-run.mjs';
+import { validateWorkflowState } from './validators.mjs';
 import { getProjectIdentity } from './project-identity.mjs';
 import { generateSecurityToken, verifyTokenHash } from './security-tokens.mjs';
 
@@ -18,6 +22,7 @@ export const CANONICAL_STAGES = [
   'VERIFY',
   'REVIEW',
   'SIMPLIFY',
+  'RELEASE',
   'COMPLETE'
 ];
 
@@ -30,6 +35,7 @@ export const STAGE_COMMAND_MAP = {
   VERIFY: { command: '/dk-test', agent: 'test-engineer' },
   REVIEW: { command: '/dk-review', agent: 'code-reviewer' },
   SIMPLIFY: { command: '/dk-simplify', agent: 'simplicity-reviewer' },
+  RELEASE: { command: '/dk-ship', agent: 'development-conductor' },
   COMPLETE: { command: '/dk-ship', agent: 'development-conductor' }
 };
 
@@ -40,6 +46,7 @@ export function createInitialState(options = {}, rootDir = process.cwd()) {
 
   return {
     schemaVersion: '1.0.0',
+    assuranceVersion: 1,
     workflowId,
     projectId: identity.projectId,
     workspaceId: identity.workspaceId,
@@ -57,8 +64,67 @@ export function createInitialState(options = {}, rootDir = process.cwd()) {
     stateRevision: 1,
     createdAt: now,
     updatedAt: now,
-    frameworkVersion: '0.12.1'
+    frameworkVersion: '0.13.0'
   };
+}
+
+// Explicit migration never grants acceptance. Old snapshots remain on disk.
+export function migrateAssuranceState(state, { workflowId, stateRevision, contractId, runId } = {}, rootDir = process.cwd()) {
+  validateWorkflowState(state);
+  if (state.assuranceVersion !== undefined) throw new Error('Workflow already uses assurance or has unsupported assurance version');
+  if (workflowId !== state.workflowId || stateRevision !== state.stateRevision) throw new Error('Migration workflow or revision mismatch');
+  if (!['executing', 'paused', 'recovering', 'completed'].includes(state.workflowStatus) ||
+      state.pendingApproval || state.pendingConfirmation || state.activeDecisionMenu) {
+    throw new Error('Resolve pending decisions or workflow status before assurance migration');
+  }
+  if (state.activeAction?.status === 'in_progress' && Date.parse(state.activeAction.leaseExpiresAt) > Date.now()) {
+    throw new Error('Resolve the active action before assurance migration');
+  }
+  const stageIndex = CANONICAL_STAGES.indexOf(state.currentStage);
+  if (stageIndex < 0 || !Number.isSafeInteger(state.stateRevision)) throw new Error('Invalid legacy workflow stage or revision');
+  const contract = loadDevelopmentContract(contractId, rootDir);
+  const run = loadCurrentRunState(contractId, runId, rootDir);
+  const manifest = loadRunManifest(contractId, runId, rootDir);
+  if (!contract || !run || !manifest || contract.contractId !== contractId ||
+      contract.projectId !== state.projectId || run.contractId !== contractId || run.runId !== runId ||
+      manifest.contractId !== contractId || manifest.runId !== runId ||
+      manifest.taskId !== contract.taskId || manifest.sourceFingerprint !== contract.sourceFingerprint ||
+      run.taskId !== contract.taskId || run.sourceFingerprint !== contract.sourceFingerprint ||
+      checkContractStaleness(contract, rootDir).stale) throw new Error('Migration requires matching current persisted contract and run');
+  if (state.orchestration?.activeContractId && state.orchestration.activeContractId !== contractId) {
+    throw new Error('Migration cannot silently replace the active Development Contract');
+  }
+  if (state.orchestration?.activeRunId === runId || run.stateRevision !== 1 || manifest.stateRevision !== 1 ||
+      run.state !== 'READY' || manifest.state !== 'READY' || run.acceptanceState !== 'PENDING' ||
+      run.verificationVerdict !== null || run.completedGates.length !== 0 || run.correctionAttempt !== 0) {
+    throw new Error('Migration requires a fresh unverified run; previous acceptance cannot be reused');
+  }
+  const next = structuredClone(state);
+  const verifyIndex = CANONICAL_STAGES.indexOf('VERIFY');
+  const invalidated = CANONICAL_STAGES.slice(verifyIndex);
+  next.assuranceVersion = 1;
+  next.assuranceMigration = {
+    fromRevision: state.stateRevision, previousStage: state.currentStage,
+    previousWorkflowStatus: state.workflowStatus,
+    invalidatedCompletedStages: state.completedStages.filter(stage => invalidated.includes(stage)),
+    previousRunId: state.orchestration?.activeRunId ?? null,
+    migratedAt: new Date().toISOString(),
+  };
+  next.completedStages = state.completedStages.filter(stage => !invalidated.includes(stage));
+  next.skippedStages = state.skippedStages.filter(stage => !invalidated.includes(stage));
+  // Retain blocked stages rather than treating migration as a resolution.
+  next.currentStage = CANONICAL_STAGES[Math.min(stageIndex, verifyIndex)];
+  next.workflowStatus = state.workflowStatus === 'completed' ? 'recovering' : state.workflowStatus;
+  next.activeAction = null;
+  next.orchestration = {
+    activeContractId: contractId, activeRunId: runId, sourceFingerprint: contract.sourceFingerprint,
+    riskLevel: contract.risk.level, correctionAttempt: 0, verificationVerdict: null,
+    acceptanceState: 'PENDING', requiredGates: [], completedGates: [], configurationReadiness: null,
+  };
+  next.stateRevision += 1;
+  next.updatedAt = next.assuranceMigration.migratedAt;
+  validateWorkflowState(next);
+  return next;
 }
 
 export function pauseWorkflow(state) {
@@ -336,10 +402,12 @@ export function beginActionState(state, actionId) {
   return state;
 }
 
-export function recordResultState(state, result) {
+export function recordResultState(state, result, rootDir = process.cwd(), runtimeContext = {}) {
   if (state.workflowStatus === 'paused') {
     throw new Error('Workflow is paused');
   }
+
+  if (state.workflowId !== result.workflowId) throw new Error('Workflow ID mismatch');
 
   if (state.stateRevision !== result.stateRevision) {
     throw new Error(`State revision mismatch: expected ${state.stateRevision}, got ${result.stateRevision}`);
@@ -360,6 +428,8 @@ export function recordResultState(state, result) {
     state.updatedAt = new Date().toISOString();
     return state;
   }
+
+  enforceAutopilotOrchestrationGate(state, result, rootDir, runtimeContext);
 
   if (result.status === 'completed') {
     state.completedStages.push(state.currentStage);

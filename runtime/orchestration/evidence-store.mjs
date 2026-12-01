@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { loadConfigurationRegistry } from './configuration-readiness.mjs';
 
 const CRITERION_STATUSES = Object.freeze([
@@ -560,6 +561,53 @@ export function persistControlManifest(manifest, rootDir = process.cwd()) {
   const runDir = getRunDirectory(rootDir, manifest.contractId, manifest.runId);
   const domain = identifier(manifest.domain, 'domain');
   return persistImmutableJson(path.join(runDir, `control-${domain}.json`), manifest);
+}
+
+// An evaluation snapshot is local deterministic input, not proof of execution.
+export function contractEvaluationFingerprint(contract) {
+  return 'sha256:' + createHash('sha256').update(stableStringify(contract)).digest('hex');
+}
+
+function evaluationPath(rootDir, contractId, runId, revision) {
+  if (!Number.isSafeInteger(revision) || revision < 2) throw new EvidenceValidationError('Evaluation revision is invalid');
+  return path.join(getRunDirectory(rootDir, contractId, runId), 'evaluations', String(revision).padStart(8, '0') + '.json');
+}
+
+export function persistRunEvaluation({
+  run,
+  contract,
+  verification = null,
+  reviews = [],
+  controlManifests = [],
+  approvals = [],
+  architectureDrift = null,
+  executionReceipts = [],
+}, rootDir = process.cwd()) {
+  if (!Array.isArray(executionReceipts)) {
+    throw new EvidenceValidationError('executionReceipts must be an array');
+  }
+  const record = {
+    schemaVersion: '1.0.0', contractId: run.contractId, runId: run.runId,
+    stateRevision: run.stateRevision, contractFingerprint: contractEvaluationFingerprint(contract),
+    verification, reviews, controlManifests, approvals, architectureDrift,
+    executionReceipts: structuredClone(executionReceipts),
+  };
+  return persistImmutableJson(evaluationPath(rootDir, run.contractId, run.runId, run.stateRevision), record);
+}
+
+export function loadRunEvaluation(contractId, runId, revision, rootDir = process.cwd()) {
+  const file = evaluationPath(rootDir, contractId, runId, revision);
+  if (!fs.existsSync(file)) return null;
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!record || record.schemaVersion !== '1.0.0' || record.contractId !== contractId ||
+      record.runId !== runId || record.stateRevision !== revision ||
+      !Array.isArray(record.reviews) || !Array.isArray(record.controlManifests) || !Array.isArray(record.approvals) ||
+      !Object.hasOwn(record, 'verification') || !Object.hasOwn(record, 'architectureDrift') ||
+      (Object.hasOwn(record, 'executionReceipts') && !Array.isArray(record.executionReceipts))) {
+    throw new EvidenceValidationError('Persisted evaluation identity or input shape is invalid');
+  }
+  if (!Object.hasOwn(record, 'executionReceipts')) record.executionReceipts = [];
+  return record;
 }
 
 export { CRITERION_STATUSES, EVIDENCE_TYPES, VERDICTS };

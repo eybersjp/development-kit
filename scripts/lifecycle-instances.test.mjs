@@ -51,8 +51,7 @@ test('AC-016: Lifecycle Instances support parent/child relationships with indepe
     'IMPLEMENT',
     'VERIFY',
     'REVIEW',
-    'SIMPLIFY',
-    'COMPLETE',
+    'SIMPLIFY', 'RELEASE', 'COMPLETE',
   ]);
 
   // Advance child independently
@@ -92,7 +91,8 @@ test('AC-017: COMPLETE applies only to the active Lifecycle Instance', () => {
     status: 'active',
   });
 
-  // Advance child to COMPLETE
+  // Advance child through RELEASE to COMPLETE
+  child = advanceLifecycleStage(child, 'RELEASE');
   child = advanceLifecycleStage(child, 'COMPLETE');
   assert.equal(child.stage, 'COMPLETE');
   assert.equal(child.status, 'active', 'Stage COMPLETE must not persist premature accepted status');
@@ -184,7 +184,8 @@ test('AC-017: stage advancement cannot skip, regress, or self-complete without a
   assert.throws(() => advanceLifecycleStage(defining, 'DEFINE'), /exactly one canonical stage/);
 
   const preComplete = createLifecycleInstance({ name: 'Pre-complete instance', stage: 'SIMPLIFY' });
-  const completeStage = advanceLifecycleStage(preComplete, 'COMPLETE');
+  const releaseStage = advanceLifecycleStage(preComplete, 'RELEASE');
+  const completeStage = advanceLifecycleStage(releaseStage, 'COMPLETE');
   assert.equal(completeStage.status, 'active');
   for (const verdict of [undefined, 'PENDING', 'FAIL', 'REJECTED']) {
     const decision = evaluateLifecycleCompletion({ instance: completeStage, acceptanceState: verdict });
@@ -203,9 +204,9 @@ test('AC-017: stage advancement cannot skip, regress, or self-complete without a
 
 test('AC-017: lifecycle COMPLETE is not inherited by a parent, nor dictated by external domain flags', () => {
   const parent = createLifecycleInstance({ name: 'Parent', stage: 'SIMPLIFY' });
-  const child = advanceLifecycleStage(createLifecycleInstance({
+  const child = advanceLifecycleStage(advanceLifecycleStage(createLifecycleInstance({
     name: 'Child', parentLifecycleId: parent.lifecycleId, stage: 'SIMPLIFY',
-  }), 'COMPLETE');
+  }), 'RELEASE'), 'COMPLETE');
   const domainState = { status: 'shipped', completed: true, approved: true };
   const childUnaccepted = evaluateLifecycleCompletion({ instance: child, acceptanceState: 'PENDING', domainState });
   assert.equal(childUnaccepted.completed, false);
