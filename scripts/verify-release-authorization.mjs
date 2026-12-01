@@ -22,6 +22,25 @@ export function measureGitCandidate(cwd = process.cwd()) {
   };
 }
 
+// Enforces exact tag-to-HEAD commit equality (rejects ancestor or unrelated tags).
+export function verifyTagCommitEquality({ tag, cwd = process.cwd() } = {}) {
+  if (typeof tag !== 'string' || !tag.trim()) {
+    throw new Error('Tag name is required for tag commit equality verification');
+  }
+  const normalizedTag = tag.trim().replace(/^refs\/tags\//, '');
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' });
+  const tagCommit = spawnSync('git', ['rev-parse', `refs/tags/${normalizedTag}^{commit}`], { cwd, encoding: 'utf8' });
+  if (head.status !== 0 || tagCommit.status !== 0) {
+    throw new Error(`Unable to resolve HEAD or tag ${normalizedTag}`);
+  }
+  const headSha = head.stdout.trim();
+  const tagSha = tagCommit.stdout.trim();
+  if (tagSha !== headSha) {
+    throw new Error(`Tag ${normalizedTag} points to ${tagSha}, which does not equal HEAD ${headSha}`);
+  }
+  return Object.freeze({ tag: normalizedTag, commitSha: headSha, exactMatch: true });
+}
+
 export function verifyReleaseAuthorizationFile({
   evidencePath,
   cwd = process.cwd(),

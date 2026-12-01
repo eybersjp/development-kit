@@ -3,7 +3,7 @@ import {
   verifyAuthenticatedEvidenceCertificate,
 } from '../orchestration/evidence-certificate.mjs';
 
-export function buildCrossRepositoryAssuranceView({ repositories = [] } = {}) {
+export function buildCrossRepositoryAssuranceView({ repositories = [], trustPolicy = null } = {}) {
   if (!Array.isArray(repositories)) {
     throw new Error('repositories must be an array');
   }
@@ -24,9 +24,15 @@ export function buildCrossRepositoryAssuranceView({ repositories = [] } = {}) {
     } else {
       try {
         const activeCert = repo.signedCertificate.certificate;
+        // When an independently controlled trustPolicy is supplied, resolve
+        // the trusted authority exclusively from trustPolicy (ignoring any
+        // caller/attacker-supplied repo.authority).
+        const resolvedAuthority = trustPolicy?.authorities instanceof Map
+          ? (trustPolicy.authorities.get(repo.signedCertificate.authorityId) ?? null)
+          : repo.authority;
         const auth = verifyAuthenticatedEvidenceCertificate({
           signedCertificate: repo.signedCertificate,
-          authority: repo.authority,
+          authority: resolvedAuthority,
           expectedCommitSha: repo.expectedCommitSha ?? null,
           expectedTreeSha: repo.expectedTreeSha ?? null,
         });
